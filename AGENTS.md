@@ -63,8 +63,8 @@
 - Use `.js` extensions for local ESM imports in TypeScript files.
 - Create branded values, such as `Id`, through their factory functions instead of direct type assertions outside the defining module.
 - Keep public contracts small and UI-agnostic; put channel-specific behavior in implementation modules.
-- Never create unit tests for migrates and Kysely repositories.
-- Create for Kysely repositories only integration tests.
+- Never create any tests for migrates (`src/Migrates/*.ts`).
+- Create for Kysely repositories (`src/Persistence/Kysely/*Repository.ts`) only integration tests.
 
 ## Guardrails
 

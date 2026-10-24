@@ -48,6 +48,9 @@ start: ## Start application
 migrate: ## Run all pending database migrations
 	$(npm_bin) migrate
 
+migrate-refresh: ## Roll back all database migrations and run them again
+	$(npm_bin) migrate -- -refresh
+
 watch: install ## Start application in watch mode
 	$(npm_bin) watch
 

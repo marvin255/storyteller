@@ -31,7 +31,11 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
 export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
     await db.schema
         .dropIndex(`${LLM_CONVERSATION_MESSAGE_TABLE}_conversation_type_index`)
+        .ifExists()
         .execute();
-    await db.schema.dropIndex(`${LLM_CONVERSATION_MESSAGE_TABLE}_story_id_index`).execute();
-    await db.schema.dropTable(LLM_CONVERSATION_MESSAGE_TABLE).execute();
+    await db.schema
+        .dropIndex(`${LLM_CONVERSATION_MESSAGE_TABLE}_story_id_index`)
+        .ifExists()
+        .execute();
+    await db.schema.dropTable(LLM_CONVERSATION_MESSAGE_TABLE).ifExists().execute();
 }

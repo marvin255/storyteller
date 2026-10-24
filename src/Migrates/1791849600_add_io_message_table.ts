@@ -33,7 +33,10 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
 }
 
 export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
-    await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_external_id_message_id_index`).execute();
-    await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_story_id_index`).execute();
-    await db.schema.dropTable(LOGGED_IO_MESSAGE_TABLE).execute();
+    await db.schema
+        .dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_external_id_message_id_index`)
+        .ifExists()
+        .execute();
+    await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_story_id_index`).ifExists().execute();
+    await db.schema.dropTable(LOGGED_IO_MESSAGE_TABLE).ifExists().execute();
 }
