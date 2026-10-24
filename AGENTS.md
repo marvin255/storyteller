@@ -7,7 +7,9 @@
 - Jest
 - ESLint and Prettier
 - Source code lives in `src/`.
-- Unit tests live in `tests/`.
+- Unit tests live in `tests/unit/`.
+- Integration tests live in `tests/integration/`.
+- Shared test helpers live in `tests/helper/`.
 - Compiled output is written to `dist/`.
 
 ## Commands
@@ -27,22 +29,26 @@
 | Stop containers | `make docker-down` |
 | Restart containers | `make docker-restart` |
 | Follow container logs | `make docker-logs` |
-| Install | `make install` |
+| Install dependencies | `make install` |
 | Add package | `make install-package LIBRARY={{LIBRARY}}` |
 | Add dev package | `make install-package-dev LIBRARY={{LIBRARY}}` |
 | Remove package | `make remove-package LIBRARY={{LIBRARY}}` |
 | Build | `make build` |
 | Start application | `make start` |
-| Watch application | `make watch` |
-| Fix style | `make fixer` |
-| Lint | `make linter` |
-| Architecture | `make architecture` |
-| Test | `make test` |
-| Watch tests | `make test-watch` |
-| Coverage | `make test-coverage` |
+| Run pending database migrations | `make migrate` |
+| Roll back all database migrations and rerun them | `make migrate-refresh` |
+| Install dependencies and watch TypeScript compilation | `make watch` |
+| Fix lint and formatting | `make fixer` |
+| Check formatting and lint | `make linter` |
+| Check architecture dependency boundaries | `make architecture` |
+| Run unit and integration tests | `make test` |
+| Run unit tests | `make test-unit` |
+| Run integration tests against PostgreSQL | `make test-integration` |
+| Watch unit tests | `make test-watch` |
+| Run unit tests with coverage | `make test-coverage` |
 | Mutation testing | `make test-mutation` |
 | Mutation testing dry run | `make test-mutation-dry` |
-| Verify | `make verify` |
+| Check formatting, lint, architecture, build, and all tests | `make verify` |
 | Shell | `make shell` |
 
 ## Workflow
@@ -53,18 +59,37 @@
 - Prefer running `make verify` to perform all non-mutating checks in one command.
 - If checking separately, run `make fixer`, then `make linter`, then `make architecture`, then `make test`.
 - If any verification step fails, stop and fix the issue before continuing.
-- Run mutation testing at the very end with `make test-mutation`, only after `make verify` is passing.
+- Run mutation testing at the very end with `make test-mutation`, only after `make verify` is passing, and always ask for the user's confirmation before running it.
 - `make fixer` can modify files; inspect the diff afterward before finalizing changes.
 
 ## Code conventions
 
+### Contracts and implementations
+
 - Contracts, interfaces, and shared data types live under `src/Contracts/`.
 - Concrete implementations live outside `src/Contracts/`.
+- Keep public contracts small and UI-agnostic; put channel-specific behavior in implementation modules.
+
+### TypeScript
+
 - Use `.js` extensions for local ESM imports in TypeScript files.
 - Create branded values, such as `Id`, through their factory functions instead of direct type assertions outside the defining module.
-- Keep public contracts small and UI-agnostic; put channel-specific behavior in implementation modules.
-- Never create any tests for migrates (`src/Migrates/*.ts`).
-- Create for Kysely repositories (`src/Persistence/Kysely/*Repository.ts`) only integration tests.
+
+### Persistence
+
+- Add repository contracts and tokens under `src/Contracts/Domain/`; register implementations in `src/Persistence/createEntityManager.ts`.
+- Keep migrations, Kysely table types, and `KyselyDatabase.ts` in sync. Use timestamp-prefixed migration filenames with `up`/`down` functions.
+
+### Configuration
+
+- Load config through `getApplicationConfig()` (cached, requires `.config/storyteller.json`, loads dotenv). Add new fields to `ApplicationConfig`.
+
+### Testing
+
+- Do not create tests of any kind for migrations (`src/Migrates/*.ts`).
+- For Kysely repositories (`src/Persistence/Kysely/**/*Repository.ts`), create integration tests only; do not create unit tests.
+- Use `useTestDatabase()` for per-test rollback. Repositories owning transactions need committed fixtures, scoped cleanup, and connection disposal.
+- Reuse `tests/helper/` utilities: `createInsertHelper`, `createSelectHelper`, `createDeleteHelper`, and `createTestLogger`.
 
 ## Guardrails
 
