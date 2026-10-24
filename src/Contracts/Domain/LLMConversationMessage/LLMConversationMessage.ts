@@ -6,5 +6,7 @@ export interface LLMConversationMessage extends LLMMessage {
     /** Database row identifier. */
     id: number;
     storyId: Story['id'];
+    /** Label identifying the conversation within the story. */
+    conversationType: string;
     createdAt: Date;
 }
