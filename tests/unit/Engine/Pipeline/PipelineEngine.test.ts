@@ -94,7 +94,7 @@ const createHarness = (operations = [createOperation()]) => {
         runInTransaction: runInTransaction as EntityManager['runInTransaction'],
         close: jest.fn<EntityManager['close']>(),
     };
-    const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(undefined);
+    const send = jest.fn<IOChannelSender['send']>().mockResolvedValue([]);
     const logger = createTestLogger();
     const engine = new PipelineEngine(operations, entityManager, { send }, logger);
     sanitizeMessageArray.mockReturnValue([input]);
@@ -411,6 +411,7 @@ describe('PipelineEngine', () => {
                     createLoggedMessage({ id: 10, type: 'outbound' }),
                     createLoggedMessage({ id: 11, type: 'outbound' }),
                 ];
+                h.send.mockResolvedValue([firstReply, secondReply]);
                 h.transactionRepositories.messages.persistIOMessages.mockResolvedValue(
                     loggedReplies,
                 );
@@ -425,7 +426,7 @@ describe('PipelineEngine', () => {
                 expect(h.transactionRepositories.stories.save).toHaveBeenCalledWith(updatedStory);
                 expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
                 expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledWith(
-                    h.incoming,
+                    [...h.incoming, ...loggedReplies],
                     updatedStory,
                 );
                 expect(h.transactionRepositories.messages.persistIOMessages).toHaveBeenCalledTimes(
@@ -437,11 +438,7 @@ describe('PipelineEngine', () => {
                 );
                 expect(h.send).toHaveBeenCalledTimes(1);
                 expect(h.send).toHaveBeenCalledWith([firstReply, secondReply]);
-                expect(h.repositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
-                expect(h.repositories.messages.markAllHandled).toHaveBeenCalledWith(
-                    loggedReplies,
-                    updatedStory,
-                );
+                expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
                 expect(
                     h.logger.getEntries().filter((entry) => entry.message === 'Pipeline stopped'),
                 ).toHaveLength(stopProcessing ? 1 : 0);
@@ -472,58 +469,108 @@ describe('PipelineEngine', () => {
             );
             expect(h.send).toHaveBeenCalledTimes(1);
             expect(h.send).toHaveBeenCalledWith([]);
-            expect(h.repositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
-            expect(h.repositories.messages.markAllHandled).toHaveBeenCalledWith([], h.story);
+            expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
             expect(h.repositories.stories.save).not.toHaveBeenCalled();
             expect(h.getRepository.mock.calls).toEqual([
                 [LoggedIOMessageRepository],
                 [StoryRepository],
-                [LoggedIOMessageRepository],
             ]);
         });
 
-        test('waits for transaction commit, sending and final acknowledgement before completing', async () => {
+        test.each([false, true])(
+            'persists only sender results with service IDs and combined content (empty result: %p)',
+            async (emptyResult) => {
+                const replies: IOMessage[] = [
+                    { ...createMessage('reply-one'), type: 'outbound' },
+                    { ...createMessage('reply-two'), type: 'outbound' },
+                ];
+                const h = createHarness([
+                    createOperation({ stopProcessing: false, newMessages: replies }),
+                ]);
+                const sentMessages: IOMessage[] = emptyResult
+                    ? []
+                    : [
+                          {
+                              ...createMessage('service-reply'),
+                              type: 'outbound',
+                              content: replies.map((message) => message.content).join('\n'),
+                          },
+                      ];
+                const loggedMessages = sentMessages.map((message) =>
+                    createLoggedMessage({ ...message, id: 10, storyId: h.story.id }),
+                );
+                h.send.mockResolvedValue(sentMessages);
+                h.transactionRepositories.messages.persistIOMessages.mockResolvedValue(
+                    loggedMessages,
+                );
+
+                await h.engine.handle(h.input);
+
+                expect(h.send).toHaveBeenCalledWith(replies);
+                expect(h.repositories.messages.persistIOMessages.mock.calls).toEqual([[[h.input]]]);
+                expect(h.transactionRepositories.messages.persistIOMessages.mock.calls).toEqual([
+                    [sentMessages, h.story],
+                ]);
+                expect(h.transactionRepositories.messages.markAllHandled.mock.calls).toEqual([
+                    [[...h.incoming, ...loggedMessages], h.story],
+                ]);
+                expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
+            },
+        );
+
+        test('waits for sending, persistence, acknowledgement and transaction commit before completing', async () => {
             const h = createHarness();
-            const transactionCompleted = Promise.withResolvers<undefined>();
-            const commit = Promise.withResolvers<undefined>();
             const sendStarted = Promise.withResolvers<undefined>();
-            const sent = Promise.withResolvers<undefined>();
+            const sent = Promise.withResolvers<IOMessage[]>();
+            const persistenceStarted = Promise.withResolvers<undefined>();
+            const persisted = Promise.withResolvers<LoggedIOMessage[]>();
             const acknowledgementStarted = Promise.withResolvers<undefined>();
             const acknowledged = Promise.withResolvers<undefined>();
+            const transactionCompleted = Promise.withResolvers<undefined>();
+            const commit = Promise.withResolvers<undefined>();
             const completed = jest.fn();
+            h.send.mockImplementationOnce(() => {
+                sendStarted.resolve(undefined);
+                return sent.promise;
+            });
+            h.transactionRepositories.messages.persistIOMessages.mockImplementationOnce(() => {
+                persistenceStarted.resolve(undefined);
+                return persisted.promise;
+            });
+            h.transactionRepositories.messages.markAllHandled.mockImplementationOnce(() => {
+                acknowledgementStarted.resolve(undefined);
+                return acknowledged.promise;
+            });
             h.runInTransaction.mockImplementationOnce(async (action) => {
                 const result = await action(h.transactionManager);
                 transactionCompleted.resolve(undefined);
                 await commit.promise;
                 return result;
             });
-            h.send.mockImplementationOnce(() => {
-                sendStarted.resolve(undefined);
-                return sent.promise;
-            });
-            h.repositories.messages.markAllHandled.mockImplementationOnce(() => {
-                acknowledgementStarted.resolve(undefined);
-                return acknowledged.promise;
-            });
 
             const handling = h.engine.handle(h.input).then(completed);
-            await transactionCompleted.promise;
-            expect(h.send).not.toHaveBeenCalled();
-            expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
-            commit.resolve(undefined);
             await sendStarted.promise;
-            expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
-            sent.resolve(undefined);
+            expect(h.runInTransaction).not.toHaveBeenCalled();
+            expect(h.transactionRepositories.stories.save).not.toHaveBeenCalled();
+            sent.resolve([]);
+            await persistenceStarted.promise;
+            expect(h.transactionRepositories.messages.markAllHandled).not.toHaveBeenCalled();
+            persisted.resolve([]);
             await acknowledgementStarted.promise;
             expect(completed).not.toHaveBeenCalled();
             acknowledged.resolve(undefined);
+            await transactionCompleted.promise;
+            expect(completed).not.toHaveBeenCalled();
+            commit.resolve(undefined);
             await handling;
             expect(completed).toHaveBeenCalledTimes(1);
+            expect(h.runInTransaction).toHaveBeenCalledTimes(1);
 
             const calls = [
+                h.send,
                 h.transactionRepositories.stories.save,
-                h.transactionRepositories.messages.markAllHandled,
                 h.transactionRepositories.messages.persistIOMessages,
+                h.transactionRepositories.messages.markAllHandled,
             ];
             const order = calls.map((mock) => mock.mock.invocationCallOrder[0] ?? 0);
             expect(order.every((call) => call > 0)).toBe(true);
@@ -646,9 +693,9 @@ describe('PipelineEngine', () => {
                 'story lookup',
                 'save',
                 'message lookup',
-                'mark incoming',
+                'mark handled',
                 'persist outgoing',
-            ] as const)('logs storage failures and does not send messages: %s', async (stage) => {
+            ] as const)('logs and propagates storage failures after sending: %s', async (stage) => {
                 const h = createHarness();
                 const error = new Error(`Failed: ${stage}`);
                 switch (stage) {
@@ -666,7 +713,7 @@ describe('PipelineEngine', () => {
                             .mockResolvedValueOnce(h.transactionRepositories.stories)
                             .mockRejectedValueOnce(error);
                         break;
-                    case 'mark incoming':
+                    case 'mark handled':
                         h.transactionRepositories.messages.markAllHandled.mockRejectedValueOnce(
                             error,
                         );
@@ -690,49 +737,37 @@ describe('PipelineEngine', () => {
                         }),
                     },
                 ]);
-                expect(h.send).not.toHaveBeenCalled();
+                expect(h.send).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(
+                    stage === 'mark handled' ? 1 : 0,
+                );
             });
 
-            test.each(['send', 'repository lookup', 'mark outgoing'] as const)(
-                'logs delivery failures and propagates the original error: %s',
-                async (stage) => {
-                    const h = createHarness();
-                    const error = new Error(`Failed: ${stage}`);
-                    if (stage === 'send') {
-                        h.send.mockRejectedValueOnce(error);
-                    } else if (stage === 'repository lookup') {
-                        h.getRepository
-                            .mockResolvedValueOnce(h.repositories.messages)
-                            .mockResolvedValueOnce(h.repositories.stories)
-                            .mockRejectedValueOnce(error);
-                    } else {
-                        h.repositories.messages.markAllHandled.mockRejectedValueOnce(error);
-                    }
+            test('logs send failures without saving the story or handling messages', async () => {
+                const h = createHarness();
+                const error = new Error('Send failed');
+                h.send.mockRejectedValueOnce(error);
 
-                    await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                await expect(h.engine.handle(h.input)).rejects.toBe(error);
 
-                    expect(
-                        h.transactionRepositories.messages.persistIOMessages,
-                    ).toHaveBeenCalledTimes(1);
-                    expect(h.send).toHaveBeenCalledTimes(1);
-                    if (stage !== 'mark outgoing') {
-                        expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
-                    }
-                    expect(
-                        h.logger.getEntries().filter((entry) => entry.level === 'error'),
-                    ).toEqual([
-                        {
-                            level: 'error',
-                            message: 'Pipeline message sending failed',
-                            error,
-                            context: expect.objectContaining({
-                                pipelineResult: { newMessages: [], updatedStory: h.story },
-                            }),
-                        },
-                    ]);
-                },
-            );
+                expect(h.send).toHaveBeenCalledTimes(1);
+                expect(h.runInTransaction).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.stories.save).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.messages.persistIOMessages).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.messages.markAllHandled).not.toHaveBeenCalled();
+                expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledTimes(1);
+                expect(h.logger.getEntries().filter((entry) => entry.level === 'error')).toEqual([
+                    {
+                        level: 'error',
+                        message: 'Pipeline message sending failed',
+                        error,
+                        context: expect.objectContaining({
+                            pipelineResult: { newMessages: [], updatedStory: h.story },
+                        }),
+                    },
+                ]);
+            });
         });
     });
 });

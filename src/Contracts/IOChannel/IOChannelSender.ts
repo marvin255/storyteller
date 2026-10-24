@@ -5,6 +5,10 @@ import type { IOMessage } from './IOMessage.js';
  * Implementations route to different UI channels (console, web, chat bot).
  */
 export interface IOChannelSender {
-    /** Send narrative responses to the user via the UI channel */
-    send(message: IOMessage | IOMessage[]): Promise<void>;
+    /**
+     * Sends narrative responses via the UI channel and returns the messages actually sent.
+     * Returned messages may have IDs assigned by the target service or combine multiple
+     * input messages into one, so the returned array may differ from the input.
+     */
+    send(message: IOMessage | IOMessage[]): Promise<IOMessage[]>;
 }

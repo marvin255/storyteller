@@ -200,42 +200,30 @@ export class PipelineEngine implements Engine {
         pipelineResult: PipelineResult,
         logger: Logger,
     ): Promise<void> {
-        let outboundLoggedMessages: LoggedIOMessage[];
+        let sentMessages: IOMessage[];
         try {
-            outboundLoggedMessages = await this.entityManager.runInTransaction(async (em) => {
+            sentMessages = await this.messageSender.send(pipelineResult.newMessages);
+        } catch (error) {
+            logger.error('Pipeline message sending failed', error, { pipelineResult });
+            throw error;
+        }
+
+        try {
+            await this.entityManager.runInTransaction(async (em) => {
                 const storyRepository = await em.getRepository(StoryRepository);
                 await storyRepository.save(pipelineResult.updatedStory);
                 const messageRepository = await em.getRepository(LoggedIOMessageRepository);
-                await messageRepository.markAllHandled(
-                    incomingMessages,
+                const outboundLoggedMessages = await messageRepository.persistIOMessages(
+                    sentMessages,
                     pipelineResult.updatedStory,
                 );
-                return messageRepository.persistIOMessages(
-                    pipelineResult.newMessages,
+                await messageRepository.markAllHandled(
+                    [...incomingMessages, ...outboundLoggedMessages],
                     pipelineResult.updatedStory,
                 );
             });
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
-            throw error;
-        }
-
-        try {
-            await this.messageSender.send(pipelineResult.newMessages);
-        } catch (error) {
-            logger.error('Pipeline message sending failed', error, { pipelineResult });
-            throw error;
-        }
-
-        try {
-            const messageRepository =
-                await this.entityManager.getRepository(LoggedIOMessageRepository);
-            await messageRepository.markAllHandled(
-                outboundLoggedMessages,
-                pipelineResult.updatedStory,
-            );
-        } catch (error) {
-            logger.error('Pipeline message sending failed', error, { pipelineResult });
             throw error;
         }
     }

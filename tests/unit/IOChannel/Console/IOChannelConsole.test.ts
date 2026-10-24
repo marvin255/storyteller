@@ -246,16 +246,16 @@ describe('IOChannelConsole', () => {
             externalId,
         );
 
-        const sending = consoleChannel.send({
+        const message: IOMessage = {
             type: 'outbound',
             messageId: createId('message'),
             externalId: createId('reply-session'),
             userId,
             content: 'A lantern flickers.',
             createdAt: new Date('2026-01-01T00:00:00Z'),
-        });
+        };
 
-        await expect(sending).resolves.toBeUndefined();
+        await expect(consoleChannel.send(message)).resolves.toEqual([message]);
         expect(output.write).toHaveBeenCalledWith(
             'channel (reply-session) > A lantern flickers.\n',
         );
@@ -271,7 +271,7 @@ describe('IOChannelConsole', () => {
             externalId,
         );
 
-        const sending = consoleChannel.send([
+        const messages: IOMessage[] = [
             {
                 type: 'outbound',
                 messageId: createId('first'),
@@ -288,11 +288,26 @@ describe('IOChannelConsole', () => {
                 content: 'Second line.',
                 createdAt: new Date('2026-01-01T00:00:00Z'),
             },
-        ]);
+        ];
 
-        await expect(sending).resolves.toBeUndefined();
+        await expect(consoleChannel.send(messages)).resolves.toEqual(messages);
         expect(output.write).toHaveBeenNthCalledWith(1, 'channel (reply-session) > First line.\n');
         expect(output.write).toHaveBeenNthCalledWith(2, 'channel (reply-session) > Second line.\n');
+    });
+
+    test('returns an empty array when no messages are sent', async () => {
+        const output = createOutput();
+        const consoleChannel = new IOChannelConsole(
+            new PassThrough(),
+            output,
+            channelId,
+            userId,
+            externalId,
+        );
+
+        await expect(consoleChannel.send([])).resolves.toEqual([]);
+        expect(output.write).toHaveBeenCalledTimes(1);
+        expect(output.write).toHaveBeenCalledWith('initial-user (initial-session) > ');
     });
 
     function attachConsole(): {

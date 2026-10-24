@@ -59,7 +59,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         });
     }
 
-    send(message: IOMessage | IOMessage[]): Promise<void> {
+    send(message: IOMessage | IOMessage[]): Promise<IOMessage[]> {
         const messages = Array.isArray(message) ? message : [message];
         messages
             .map((outboundMessage) => this.formatOutboundMessage(outboundMessage))
@@ -67,7 +67,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
                 this.write(formattedMessage);
             });
         this.writetMessagePlaceholder();
-        return Promise.resolve();
+        return Promise.resolve(messages);
     }
 
     private async handleLine(

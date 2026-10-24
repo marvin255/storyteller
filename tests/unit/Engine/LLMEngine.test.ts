@@ -16,7 +16,7 @@ const createMessage = (messageId: string): IOMessage => ({
 
 describe('LLMEngine', () => {
     test.each([false, true])('preserves externalId in replies (batch: %p)', async (batch) => {
-        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(undefined);
+        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue([]);
         const engine = new LLMEngine({ send });
         const first = createMessage('one');
         const messages = batch ? [first, createMessage('two')] : [first];
@@ -37,7 +37,7 @@ describe('LLMEngine', () => {
     });
 
     test('sends no replies for an empty batch', async () => {
-        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(undefined);
+        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue([]);
 
         await new LLMEngine({ send }).handle([]);
 
@@ -45,8 +45,8 @@ describe('LLMEngine', () => {
     });
 
     test('waits for each reply to be sent before sending the next and completing', async () => {
-        const firstSend = Promise.withResolvers<undefined>();
-        const secondSend = Promise.withResolvers<undefined>();
+        const firstSend = Promise.withResolvers<IOMessage[]>();
+        const secondSend = Promise.withResolvers<IOMessage[]>();
         const send = jest
             .fn<IOChannelSender['send']>()
             .mockReturnValueOnce(firstSend.promise)
@@ -59,12 +59,12 @@ describe('LLMEngine', () => {
             .then(completed);
 
         expect(send).toHaveBeenCalledTimes(1);
-        firstSend.resolve(undefined);
+        firstSend.resolve([]);
         await firstSend.promise;
         expect(send).toHaveBeenCalledTimes(2);
         expect(completed).not.toHaveBeenCalled();
 
-        secondSend.resolve(undefined);
+        secondSend.resolve([]);
         await handling;
         expect(completed).toHaveBeenCalledTimes(1);
     });
