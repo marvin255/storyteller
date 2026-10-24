@@ -5,8 +5,7 @@ import { LoggedIOMessageRepository } from '../../../../src/Contracts/Domain/Logg
 import type { Story } from '../../../../src/Contracts/Domain/Story/Story.js';
 import { StoryRepository } from '../../../../src/Contracts/Domain/Story/StoryRepository.js';
 import type { IOChannelSender } from '../../../../src/Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
+import type { IOMessage } from '../../../../src/Contracts/IOChannel/IOMessage.js';
 import type { EntityManager } from '../../../../src/Contracts/Persistence/EntityManager.js';
 import type { RepositoryToken } from '../../../../src/Contracts/Persistence/RepositoryToken.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
@@ -22,7 +21,7 @@ jest.unstable_mockModule('../../../../src/Engine/sanitizeMessageArray.js', () =>
 
 const { PipelineEngine } = await import('../../../../src/Engine/Pipeline/PipelineEngine.js');
 
-const createMessage = (name = 'one'): IOMessageInbound => ({
+const createMessage = (name = 'one'): IOMessage => ({
     type: 'inbound',
     messageId: createId(`message-${name}`),
     externalId: createId('external-one'),
@@ -392,11 +391,11 @@ describe('PipelineEngine', () => {
         test.each([false, true])(
             'collects outbound messages in operation order (stop early: %p)',
             async (stopProcessing) => {
-                const firstReply: IOMessageOutbound = {
+                const firstReply: IOMessage = {
                     ...createMessage('reply-one'),
                     type: 'outbound',
                 };
-                const secondReply: IOMessageOutbound = {
+                const secondReply: IOMessage = {
                     ...createMessage('reply-two'),
                     type: 'outbound',
                 };

@@ -4,8 +4,6 @@ import type { LoggedIOMessage } from '../../../Contracts/Domain/LoggedIOMessage/
 import type { LoggedIOMessageRepository } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import type { Story } from '../../../Contracts/Domain/Story/Story.js';
 import type { IOMessage } from '../../../Contracts/IOChannel/IOMessage.js';
-import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../Contracts/Shared/Id.js';
 import type { KyselyDatabase } from '../KyselyDatabase.js';
 import {
@@ -32,7 +30,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
     constructor(private db: Kysely<KyselyDatabase>) {}
 
     async persistIOMessages(
-        messages: IOMessageInbound[] | IOMessageOutbound[],
+        messages: IOMessage[],
         story?: Story | number,
     ): Promise<LoggedIOMessage[]> {
         if (messages.length === 0) {

@@ -1,4 +1,4 @@
-import type { IOMessageOutbound } from './IOMessageOutbound.js';
+import type { IOMessage } from './IOMessage.js';
 
 /**
  * UI-agnostic interface for sending messages to users.
@@ -6,5 +6,5 @@ import type { IOMessageOutbound } from './IOMessageOutbound.js';
  */
 export interface IOChannelSender {
     /** Send narrative responses to the user via the UI channel */
-    send(message: IOMessageOutbound | IOMessageOutbound[]): Promise<void>;
+    send(message: IOMessage | IOMessage[]): Promise<void>;
 }

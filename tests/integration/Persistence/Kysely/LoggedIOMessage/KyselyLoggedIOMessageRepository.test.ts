@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, test } from '@jest/globals';
 
 import type { Story } from '../../../../../src/Contracts/Domain/Story/Story.js';
-import type { IOMessageInbound } from '../../../../../src/Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
+import type { IOMessage } from '../../../../../src/Contracts/IOChannel/IOMessage.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
 import { LOGGED_IO_MESSAGE_TABLE } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessage.js';
 import { KyselyLoggedIOMessageRepository } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
@@ -22,7 +21,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         other: createId('KyselyLoggedIOMessageRepository-456'),
         overlapping: createId('KyselyLoggedIOMessageRepository-123-part'),
     };
-    const outboundMessage: IOMessageOutbound = {
+    const outboundMessage: IOMessage = {
         type: 'outbound',
         messageId: createId('message-123'),
         externalId: externalIds.matching,
@@ -30,7 +29,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
         createdAt: new Date('2026-01-01T00:00:00Z'),
     };
-    const inboundMessage: IOMessageInbound = {
+    const inboundMessage: IOMessage = {
         ...outboundMessage,
         type: 'inbound',
     };
@@ -83,6 +82,19 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         messageId: createId('second-message'),
                         userId: createId('second-user'),
                         content: 'Another outgoing message.',
+                        createdAt: new Date('2025-12-31T23:59:59.678Z'),
+                    },
+                ],
+            },
+            {
+                type: 'mixed inbound/outbound',
+                messages: [
+                    inboundMessage,
+                    {
+                        ...outboundMessage,
+                        messageId: createId('second-message'),
+                        userId: createId('second-user'),
+                        content: 'An outgoing message in a mixed batch.',
                         createdAt: new Date('2025-12-31T23:59:59.678Z'),
                     },
                 ],

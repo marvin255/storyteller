@@ -4,8 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
 import type { IOChannelListener } from '../../Contracts/IOChannel/IOChannelListener.js';
 import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
+import type { IOMessage } from '../../Contracts/IOChannel/IOMessage.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
 
 type IOChannelConsoleCommand = Readonly<{
@@ -60,7 +59,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         });
     }
 
-    send(message: IOMessageOutbound | IOMessageOutbound[]): Promise<void> {
+    send(message: IOMessage | IOMessage[]): Promise<void> {
         const messages = Array.isArray(message) ? message : [message];
         messages
             .map((outboundMessage) => this.formatOutboundMessage(outboundMessage))
@@ -86,7 +85,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         await engine.handle(this.createInboundMessage(trimmedLine));
     }
 
-    private createInboundMessage(message: string): IOMessageInbound {
+    private createInboundMessage(message: string): IOMessage {
         return {
             type: 'inbound',
             messageId: createRandomId(),
@@ -97,7 +96,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         };
     }
 
-    private formatOutboundMessage(message: IOMessageOutbound): string {
+    private formatOutboundMessage(message: IOMessage): string {
         return this.formatMessage(this.channelId, message.externalId, message.content);
     }
 

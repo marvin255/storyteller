@@ -1,11 +1,11 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
 import type { IOChannelSender } from '../../../src/Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessageInbound } from '../../../src/Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessage } from '../../../src/Contracts/IOChannel/IOMessage.js';
 import { createId } from '../../../src/Contracts/Shared/Id.js';
 import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 
-const createMessage = (messageId: string): IOMessageInbound => ({
+const createMessage = (messageId: string): IOMessage => ({
     type: 'inbound',
     messageId: createId(messageId),
     externalId: createId(`external-${messageId}`),

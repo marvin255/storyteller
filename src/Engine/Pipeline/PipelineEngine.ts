@@ -4,8 +4,7 @@ import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import { StoryRepository } from '../../Contracts/Domain/Story/StoryRepository.js';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
 import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
+import type { IOMessage } from '../../Contracts/IOChannel/IOMessage.js';
 import type { Logger } from '../../Contracts/Logger/Logger.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
@@ -13,10 +12,10 @@ import { sanitizeMessageArray } from '../sanitizeMessageArray.js';
 import type { PipelineOperation } from './PipelineOperation.js';
 import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
-type IncomingMessage = IOMessageInbound | IOMessageInbound[];
+type IncomingMessage = IOMessage | IOMessage[];
 
 interface PipelineResult {
-    readonly newMessages: IOMessageOutbound[];
+    readonly newMessages: IOMessage[];
     readonly updatedStory: Story;
 }
 
@@ -86,7 +85,7 @@ export class PipelineEngine implements Engine {
      * Persists the incoming messages and filters out those that are already handled or not inbound.
      */
     private async persistIncomingMessages(
-        messages: IOMessageInbound[],
+        messages: IOMessage[],
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         const repo = await this.entityManager.getRepository(LoggedIOMessageRepository);
@@ -136,7 +135,7 @@ export class PipelineEngine implements Engine {
         messages: LoggedIOMessage[],
         logger: Logger,
     ): Promise<PipelineResult> {
-        const newMessages: IOMessageOutbound[] = [];
+        const newMessages: IOMessage[] = [];
         let updatedStory = story;
         for (const operation of this.operations) {
             const result = await this.runPipelineOperation(

@@ -4,7 +4,7 @@ import { PassThrough, type Readable, type Writable } from 'node:stream';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { Engine } from '../../../../src/Contracts/Engine/Engine.js';
-import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessage } from '../../../../src/Contracts/IOChannel/IOMessage.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
 import { IOChannelConsole } from '../../../../src/IOChannel/Console/IOChannelConsole.js';
 
@@ -326,7 +326,7 @@ describe('IOChannelConsole', () => {
 
     function getHandledMessage(
         engine: Engine & { handle: jest.MockedFunction<Engine['handle']> },
-    ): IOMessageInbound {
+    ): IOMessage {
         const [message] = engine.handle.mock.calls[0] ?? [];
         if (message === undefined || Array.isArray(message)) {
             throw new Error('Expected engine to handle one inbound message');

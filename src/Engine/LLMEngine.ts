@@ -1,20 +1,19 @@
 import type { Engine } from '../Contracts/Engine/Engine.js';
 import type { IOChannelSender } from '../Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessageInbound } from '../Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../Contracts/IOChannel/IOMessageOutbound.js';
+import type { IOMessage } from '../Contracts/IOChannel/IOMessage.js';
 import { createRandomId } from '../Contracts/Shared/Id.js';
 
 export class LLMEngine implements Engine {
     constructor(private readonly sender: IOChannelSender) {}
 
-    async handle(message: IOMessageInbound | IOMessageInbound[]): Promise<void> {
+    async handle(message: IOMessage | IOMessage[]): Promise<void> {
         const messages = Array.isArray(message) ? message : [message];
         for (const inboundMessage of messages) {
             await this.sender.send(this.createOutboundMessage(inboundMessage));
         }
     }
 
-    private createOutboundMessage(message: IOMessageInbound): IOMessageOutbound {
+    private createOutboundMessage(message: IOMessage): IOMessage {
         return {
             type: 'outbound',
             messageId: createRandomId(),
