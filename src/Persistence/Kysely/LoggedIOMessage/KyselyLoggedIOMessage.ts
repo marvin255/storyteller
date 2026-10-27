@@ -7,7 +7,7 @@ export const LOGGED_IO_MESSAGE_TABLE = 'io_message';
 export interface LoggedIOMessageTable {
     id: Generated<number>;
     messageId: string;
-    externalId: string;
+    contextId: string;
     userId: string;
     content: string;
     createdAt: Date;

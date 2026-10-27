@@ -14,7 +14,7 @@ import { type KyselyStory, STORY_TABLE } from './KyselyStory.js';
 const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
     return {
         id: kyselyStory.id,
-        externalId: createId(kyselyStory.externalId),
+        contextId: createId(kyselyStory.contextId),
         status: kyselyStory.status,
     };
 };
@@ -28,15 +28,15 @@ export class KyselyStoryRepository implements StoryRepository {
     async save(story: Story): Promise<void> {
         await this.db
             .updateTable(STORY_TABLE)
-            .set({ externalId: story.externalId, status: story.status })
+            .set({ contextId: story.contextId, status: story.status })
             .where('id', '=', story.id)
             .execute();
     }
 
-    async findOrCreateActiveStoryForExternalId(externalId: Id): Promise<Story> {
-        // Namespace and hash the external ID into a stable signed 64-bit advisory lock key.
+    async findOrCreateActiveStoryForContextId(contextId: Id): Promise<Story> {
+        // Namespace and hash the context ID into a stable signed 64-bit advisory lock key.
         const lockKey = createHash('sha256')
-            .update(`story:${externalId}`)
+            .update(`story:${contextId}`)
             .digest()
             .readBigInt64BE(0)
             .toString();
@@ -51,7 +51,7 @@ export class KyselyStoryRepository implements StoryRepository {
                 const existing = await trx
                     .selectFrom(STORY_TABLE)
                     .selectAll()
-                    .where('externalId', '=', externalId)
+                    .where('contextId', '=', contextId)
                     .where('status', '!=', 'closed')
                     .executeTakeFirst();
 
@@ -61,7 +61,7 @@ export class KyselyStoryRepository implements StoryRepository {
 
                 const created = await trx
                     .insertInto(STORY_TABLE)
-                    .values({ externalId, status: 'new' })
+                    .values({ contextId, status: 'new' })
                     .returningAll()
                     .executeTakeFirstOrThrow();
 

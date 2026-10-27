@@ -9,7 +9,7 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .createTable(LOGGED_IO_MESSAGE_TABLE)
         .addColumn('id', 'integer', (col) => col.generatedByDefaultAsIdentity().primaryKey())
         .addColumn('messageId', 'varchar(50)', (col) => col.notNull())
-        .addColumn('externalId', 'varchar(50)', (col) => col.notNull())
+        .addColumn('contextId', 'varchar(50)', (col) => col.notNull())
         .addColumn('userId', 'varchar(50)', (col) => col.notNull())
         .addColumn('content', 'text', (col) => col.notNull())
         .addColumn('createdAt', 'timestamptz', (col) => col.notNull())
@@ -19,10 +19,10 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .execute();
 
     await db.schema
-        .createIndex(`${LOGGED_IO_MESSAGE_TABLE}_external_id_message_id_index`)
+        .createIndex(`${LOGGED_IO_MESSAGE_TABLE}_context_id_message_id_index`)
         .unique()
         .on(LOGGED_IO_MESSAGE_TABLE)
-        .columns(['externalId', 'messageId'])
+        .columns(['contextId', 'messageId'])
         .execute();
 
     await db.schema
@@ -34,7 +34,7 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
 
 export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
     await db.schema
-        .dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_external_id_message_id_index`)
+        .dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_context_id_message_id_index`)
         .ifExists()
         .execute();
     await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_story_id_index`).ifExists().execute();

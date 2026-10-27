@@ -8,14 +8,14 @@ import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 const createMessage = (messageId: string): IOMessage => ({
     type: 'inbound',
     messageId: createId(messageId),
-    externalId: createId(`external-${messageId}`),
+    contextId: createId(`context-${messageId}`),
     userId: createId(`user-${messageId}`),
     content: `Input ${messageId}`,
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 
 describe('LLMEngine', () => {
-    test.each([false, true])('preserves externalId in replies (batch: %p)', async (batch) => {
+    test.each([false, true])('preserves contextId in replies (batch: %p)', async (batch) => {
         const send = jest.fn<IOChannelSender['send']>().mockResolvedValue([]);
         const engine = new LLMEngine({ send });
         const first = createMessage('one');
@@ -28,7 +28,7 @@ describe('LLMEngine', () => {
             expect(send).toHaveBeenNthCalledWith(index + 1, {
                 type: 'outbound',
                 messageId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-                externalId: message.externalId,
+                contextId: message.contextId,
                 userId: message.userId,
                 content: `LLM response placeholder: ${message.content}`,
                 createdAt: expect.any(Date),

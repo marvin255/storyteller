@@ -7,8 +7,8 @@ import type { StoryStatus } from './StoryStatus.js';
 export interface Story {
     /** Unique identifier for this story. */
     id: number;
-    /** External identifier for this story. One external id can map to multiple stories, but active story is at most one. */
-    externalId: Id;
+    /** Identifies the context in the external source. One context can have multiple stories, with at most one active story. */
+    contextId: Id;
     /** Current status of the story. */
     status: StoryStatus;
 }

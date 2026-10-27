@@ -30,7 +30,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         {
             isApplicable: (line: string) => /^\/session-id\s+[A-Za-z0-9_-]+$/u.test(line),
             apply: (line: string) => {
-                this.externalId = createId(line.split(/\s+/u)[1]);
+                this.contextId = createId(line.split(/\s+/u)[1]);
                 this.writetMessagePlaceholder();
             },
         },
@@ -41,7 +41,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         private readonly output: Writable = process.stdout,
         private readonly channelId: Id = createId('storyteller'),
         private userId: Id = createId('console-user'),
-        private externalId: Id = createId('story'),
+        private contextId: Id = createId('story'),
     ) {}
 
     attachEngine(engine: Engine): void {
@@ -89,7 +89,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         return {
             type: 'inbound',
             messageId: createRandomId(),
-            externalId: this.externalId,
+            contextId: this.contextId,
             userId: this.userId,
             content: message,
             createdAt: new Date(),
@@ -97,15 +97,15 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
     }
 
     private formatOutboundMessage(message: IOMessage): string {
-        return this.formatMessage(this.channelId, message.externalId, message.content);
+        return this.formatMessage(this.channelId, message.contextId, message.content);
     }
 
-    private formatMessage(sender: string, externalId: string, message: string): string {
-        return `${sender} (${externalId}) > ${message}\n`;
+    private formatMessage(sender: string, contextId: string, message: string): string {
+        return `${sender} (${contextId}) > ${message}\n`;
     }
 
     private writetMessagePlaceholder(): void {
-        this.write(`${this.userId} (${this.externalId}) > `);
+        this.write(`${this.userId} (${this.contextId}) > `);
     }
 
     private write(message: string): void {

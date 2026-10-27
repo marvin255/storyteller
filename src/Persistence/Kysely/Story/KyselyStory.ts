@@ -6,7 +6,7 @@ export const STORY_TABLE = 'story';
 
 export interface StoryTable {
     id: Generated<number>;
-    externalId: string;
+    contextId: string;
     status: StoryStatus;
 }
 

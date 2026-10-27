@@ -24,7 +24,7 @@ const { PipelineEngine } = await import('../../../../src/Engine/Pipeline/Pipelin
 const createMessage = (name = 'one'): IOMessage => ({
     type: 'inbound',
     messageId: createId(`message-${name}`),
-    externalId: createId('external-one'),
+    contextId: createId('context-one'),
     userId: createId('user-one'),
     content: `Input ${name}`,
     createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -53,8 +53,8 @@ const createRepositories = (story: Story) => ({
             .mockResolvedValue(undefined),
     },
     stories: {
-        findOrCreateActiveStoryForExternalId: jest
-            .fn<StoryRepository['findOrCreateActiveStoryForExternalId']>()
+        findOrCreateActiveStoryForContextId: jest
+            .fn<StoryRepository['findOrCreateActiveStoryForContextId']>()
             .mockResolvedValue(story),
         save: jest.fn<StoryRepository['save']>().mockResolvedValue(undefined),
     },
@@ -75,7 +75,7 @@ const createRepositoryGetter = (repositories: ReturnType<typeof createRepositori
 const createHarness = (operations = [createOperation()]) => {
     const input = createMessage();
     const incoming = [createLoggedMessage()];
-    const story: Story = { id: 42, externalId: input.externalId, status: 'new' };
+    const story: Story = { id: 42, contextId: input.contextId, status: 'new' };
     const repositories = createRepositories(story);
     const transactionRepositories = createRepositories(story);
     const getRepository = createRepositoryGetter(repositories);
@@ -150,11 +150,11 @@ describe('PipelineEngine', () => {
                 expect(h.repositories.messages.persist).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.persist).toHaveBeenCalledWith(sanitized);
                 expect(
-                    h.repositories.stories.findOrCreateActiveStoryForExternalId,
+                    h.repositories.stories.findOrCreateActiveStoryForContextId,
                 ).toHaveBeenCalledTimes(1);
                 expect(
-                    h.repositories.stories.findOrCreateActiveStoryForExternalId,
-                ).toHaveBeenCalledWith(h.input.externalId);
+                    h.repositories.stories.findOrCreateActiveStoryForContextId,
+                ).toHaveBeenCalledWith(h.input.contextId);
                 expect(h.operations[0]?.run).toHaveBeenCalledTimes(1);
                 expect(h.operations[0]?.run).toHaveBeenCalledWith({
                     story: h.story,
@@ -173,7 +173,7 @@ describe('PipelineEngine', () => {
             const context = {
                 source: 'PipelineEngine',
                 runId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-                externalId: h.input.externalId,
+                contextId: h.input.contextId,
                 storyId: h.story.id,
             };
             const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
@@ -296,11 +296,11 @@ describe('PipelineEngine', () => {
         });
 
         test.each([undefined, null, ''])(
-            'stops if the first persisted message has externalId %p',
-            async (externalId) => {
+            'stops if the first persisted message has contextId %p',
+            async (contextId) => {
                 const h = createHarness();
                 h.repositories.messages.persist.mockResolvedValue([
-                    { ...createLoggedMessage(), externalId } as unknown as LoggedIOMessage,
+                    { ...createLoggedMessage(), contextId } as unknown as LoggedIOMessage,
                     createLoggedMessage({ id: 2 }),
                 ]);
 
@@ -313,7 +313,7 @@ describe('PipelineEngine', () => {
                 expect(h.logger.getEntries()).toEqual([
                     {
                         level: 'warn',
-                        message: 'No external ID found in messages',
+                        message: 'No context ID found in messages',
                         context: expect.objectContaining({ message: h.input }),
                     },
                 ]);
@@ -322,21 +322,21 @@ describe('PipelineEngine', () => {
 
         test('uses the first eligible persisted message to look up the story', async () => {
             const h = createHarness();
-            const externalId = createId('persisted-external');
+            const contextId = createId('persisted-context');
             h.repositories.messages.persist.mockResolvedValue([
                 createLoggedMessage({ isHandled: true }),
-                createLoggedMessage({ id: 2, externalId }),
+                createLoggedMessage({ id: 2, contextId }),
                 createLoggedMessage({ id: 3 }),
             ]);
 
             await h.engine.handle(h.input);
 
             expect(
-                h.repositories.stories.findOrCreateActiveStoryForExternalId,
+                h.repositories.stories.findOrCreateActiveStoryForContextId,
             ).toHaveBeenCalledTimes(1);
-            expect(
-                h.repositories.stories.findOrCreateActiveStoryForExternalId,
-            ).toHaveBeenCalledWith(externalId);
+            expect(h.repositories.stories.findOrCreateActiveStoryForContextId).toHaveBeenCalledWith(
+                contextId,
+            );
         });
 
         test('awaits operations sequentially and passes each the accumulated story changes', async () => {
@@ -360,7 +360,7 @@ describe('PipelineEngine', () => {
             expect(h.runInTransaction).not.toHaveBeenCalled();
             pending.resolve({
                 stopProcessing: false,
-                storyChanges: { status: 'in-progress', externalId: createId('updated-external') },
+                storyChanges: { status: 'in-progress', contextId: createId('updated-context') },
             });
             await handling;
 
@@ -369,7 +369,7 @@ describe('PipelineEngine', () => {
                 story: {
                     ...h.story,
                     status: 'in-progress',
-                    externalId: createId('updated-external'),
+                    contextId: createId('updated-context'),
                 },
                 messages: h.incoming,
                 logger: h.logger,
@@ -377,7 +377,7 @@ describe('PipelineEngine', () => {
             const updatedStory: Story = {
                 ...h.story,
                 status: 'closed',
-                externalId: createId('updated-external'),
+                contextId: createId('updated-context'),
             };
             expect(third.run).toHaveBeenCalledTimes(1);
             expect(third.run).toHaveBeenCalledWith({
@@ -388,7 +388,7 @@ describe('PipelineEngine', () => {
             expect(h.transactionRepositories.stories.save).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.stories.save).toHaveBeenCalledWith(updatedStory);
             expect(h.story.status).toBe('new');
-            expect(h.story.externalId).toBe(h.input.externalId);
+            expect(h.story.contextId).toBe(h.input.contextId);
         });
 
         test.each([false, true])(
@@ -611,7 +611,7 @@ describe('PipelineEngine', () => {
                         },
                     ]);
                     expect(
-                        h.repositories.stories.findOrCreateActiveStoryForExternalId,
+                        h.repositories.stories.findOrCreateActiveStoryForContextId,
                     ).not.toHaveBeenCalled();
                     expect(h.operations[0]?.run).not.toHaveBeenCalled();
                     expect(h.runInTransaction).not.toHaveBeenCalled();
@@ -622,7 +622,7 @@ describe('PipelineEngine', () => {
             test('logs and propagates story loading failures without executing operations', async () => {
                 const h = createHarness();
                 const error = new Error('Story failed');
-                h.repositories.stories.findOrCreateActiveStoryForExternalId.mockRejectedValueOnce(
+                h.repositories.stories.findOrCreateActiveStoryForContextId.mockRejectedValueOnce(
                     error,
                 );
 
@@ -633,7 +633,7 @@ describe('PipelineEngine', () => {
                         level: 'error',
                         message: 'Failed to load or create story',
                         error,
-                        context: expect.objectContaining({ externalId: h.input.externalId }),
+                        context: expect.objectContaining({ contextId: h.input.contextId }),
                     },
                 ]);
                 expect(h.operations[0]?.run).not.toHaveBeenCalled();

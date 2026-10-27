@@ -9,8 +9,8 @@ export interface IOMessage {
     type: 'inbound' | 'outbound';
     /** Unique identifier for this message */
     messageId: Id;
-    /** External identifier related to a message. One external id can map to multiple stories, but active story is at most one. */
-    externalId: Id;
+    /** Identifies the context in the external source. Messages sharing this ID belong to the same context. */
+    contextId: Id;
     /** User identifier */
     userId: Id;
     /** Message content */

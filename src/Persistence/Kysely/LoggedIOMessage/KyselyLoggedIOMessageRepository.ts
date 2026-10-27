@@ -15,7 +15,7 @@ import {
 const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage => ({
     id: message.id,
     messageId: createId(message.messageId),
-    externalId: createId(message.externalId),
+    contextId: createId(message.contextId),
     userId: createId(message.userId),
     content: message.content,
     createdAt: message.createdAt,
@@ -46,7 +46,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
 
         const newMessages: NewKyselyLoggedIOMessage[] = deduplicatedMessages.map((message) => ({
             messageId: message.messageId,
-            externalId: message.externalId,
+            contextId: message.contextId,
             userId: message.userId,
             content: message.content,
             createdAt: message.createdAt,
@@ -58,7 +58,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         await this.db
             .insertInto(LOGGED_IO_MESSAGE_TABLE)
             .values(newMessages)
-            .onConflict((oc) => oc.columns(['externalId', 'messageId']).doNothing())
+            .onConflict((oc) => oc.columns(['contextId', 'messageId']).doNothing())
             .execute();
 
         const rows = await this.db
@@ -66,12 +66,9 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .selectAll()
             .where((eb) => {
                 const ors: Expression<SqlBool>[] = [];
-                deduplicatedMessages.forEach(({ externalId, messageId }) => {
+                deduplicatedMessages.forEach(({ contextId, messageId }) => {
                     ors.push(
-                        eb.and([
-                            eb('externalId', '=', externalId),
-                            eb('messageId', '=', messageId),
-                        ]),
+                        eb.and([eb('contextId', '=', contextId), eb('messageId', '=', messageId)]),
                     );
                 });
                 return eb.or(ors);
@@ -116,7 +113,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .execute();
     }
 
-    private createMessageKey({ externalId, messageId }: IOMessage | KyselyLoggedIOMessage): string {
-        return JSON.stringify([externalId, messageId]);
+    private createMessageKey({ contextId, messageId }: IOMessage | KyselyLoggedIOMessage): string {
+        return JSON.stringify([contextId, messageId]);
     }
 }

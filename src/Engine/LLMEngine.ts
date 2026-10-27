@@ -17,7 +17,7 @@ export class LLMEngine implements Engine {
         return {
             type: 'outbound',
             messageId: createRandomId(),
-            externalId: message.externalId,
+            contextId: message.contextId,
             userId: message.userId,
             content: `LLM response placeholder: ${message.content}`,
             createdAt: new Date(),

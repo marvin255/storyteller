@@ -8,11 +8,11 @@ import { sanitizeMessageArray } from '../../../src/Engine/sanitizeMessageArray.j
 const createMessage = (
     messageId: string,
     createdAt: string,
-    externalId = 'session-one',
+    contextId = 'session-one',
 ): IOMessage => ({
     type: 'inbound',
     messageId: createId(messageId),
-    externalId: createId(externalId),
+    contextId: createId(contextId),
     userId: createId('user-one'),
     content: `Message ${messageId}`,
     createdAt: new Date(createdAt),
@@ -49,7 +49,7 @@ describe('sanitizeMessageArray', () => {
         expect(input).toEqual([third, first, second]);
     });
 
-    test('keeps the first message for each externalId and messageId pair and warns about duplicates', () => {
+    test('keeps the first message for each contextId and messageId pair and warns about duplicates', () => {
         const original = createMessage('same', '2026-01-03T00:00:00.000Z');
         const duplicate = {
             ...createMessage('same', '2026-01-01T00:00:00.000Z'),
@@ -96,7 +96,7 @@ describe('sanitizeMessageArray', () => {
         expect(sanitizeMessageArray([])).toEqual([]);
     });
 
-    test('uses the first non-null message externalId before sorting and warns for each mismatch', () => {
+    test('uses the first non-null message contextId before sorting and warns for each mismatch', () => {
         const first = createMessage('first', '2026-01-03T00:00:00.000Z');
         const other = createMessage('other', '2026-01-01T00:00:00.000Z', 'session-two');
         const matching = createMessage('matching', '2026-01-02T00:00:00.000Z');
@@ -108,23 +108,23 @@ describe('sanitizeMessageArray', () => {
         expect(input).toEqual([null, first, other, matching, another]);
         expect(warn.mock.calls).toEqual([
             [
-                'Message has a different externalId',
+                'Message has a different contextId',
                 {
                     message: expect.objectContaining({ messageId: other.messageId }),
-                    expectedExternalId: first.externalId,
+                    expectedContextId: first.contextId,
                 },
             ],
             [
-                'Message has a different externalId',
+                'Message has a different contextId',
                 {
                     message: expect.objectContaining({ messageId: another.messageId }),
-                    expectedExternalId: first.externalId,
+                    expectedContextId: first.contextId,
                 },
             ],
         ]);
     });
 
-    test('filters messages from other external IDs without a logger', () => {
+    test('filters messages from other context IDs without a logger', () => {
         const first = createMessage('first', '2026-01-01T00:00:00.000Z');
         const other = createMessage('other', '2026-01-02T00:00:00.000Z', 'session-two');
 
@@ -132,11 +132,11 @@ describe('sanitizeMessageArray', () => {
     });
 
     test.each([undefined, null, ''])(
-        'returns no messages when the first externalId is %p',
-        (externalId) => {
+        'returns no messages when the first contextId is %p',
+        (contextId) => {
             const invalid = {
                 ...createMessage('invalid', '2026-01-01T00:00:00.000Z'),
-                externalId,
+                contextId,
             } as unknown as IOMessage;
             const valid = createMessage('valid', '2026-01-02T00:00:00.000Z');
             const { logger, warn } = createLogger();
@@ -146,7 +146,7 @@ describe('sanitizeMessageArray', () => {
         },
     );
 
-    test('does not treat the same messageId under different external IDs as a duplicate', () => {
+    test('does not treat the same messageId under different context IDs as a duplicate', () => {
         const first = createMessage('first', '2026-01-01T00:00:00.000Z');
         const other = createMessage('same', '2026-01-02T00:00:00.000Z', 'session-two');
         const matching = createMessage('same', '2026-01-03T00:00:00.000Z');
@@ -155,16 +155,16 @@ describe('sanitizeMessageArray', () => {
         expect(sanitizeMessageArray([first, other, matching], logger)).toEqual([first, matching]);
         expect(warn.mock.calls).toEqual([
             [
-                'Message has a different externalId',
+                'Message has a different contextId',
                 {
                     message: other,
-                    expectedExternalId: first.externalId,
+                    expectedContextId: first.contextId,
                 },
             ],
         ]);
     });
 
-    test('removes repeated pairs before filtering external IDs', () => {
+    test('removes repeated pairs before filtering context IDs', () => {
         const first = createMessage('first', '2026-01-01T00:00:00.000Z');
         const other = createMessage('same', '2026-01-02T00:00:00.000Z', 'session-two');
         const duplicate = createMessage('same', '2026-01-03T00:00:00.000Z', 'session-two');
@@ -178,10 +178,10 @@ describe('sanitizeMessageArray', () => {
         expect(warn.mock.calls).toEqual([
             ['Duplicate message detected', { messageId: duplicate.messageId }],
             [
-                'Message has a different externalId',
+                'Message has a different contextId',
                 {
                     message: expect.objectContaining({ messageId: other.messageId }),
-                    expectedExternalId: first.externalId,
+                    expectedContextId: first.contextId,
                 },
             ],
         ]);
@@ -196,10 +196,10 @@ describe('sanitizeMessageArray', () => {
         expect(sanitizeMessageArray([first, other, matching], logger)).toEqual([first, matching]);
         expect(warn.mock.calls).toEqual([
             [
-                'Message has a different externalId',
+                'Message has a different contextId',
                 {
                     message: other,
-                    expectedExternalId: first.externalId,
+                    expectedContextId: first.contextId,
                 },
             ],
         ]);

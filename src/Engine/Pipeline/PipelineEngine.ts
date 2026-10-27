@@ -46,14 +46,14 @@ export class PipelineEngine implements Engine {
             return Promise.resolve();
         }
 
-        const externalId = this.getExternalIdFromMessages(messages);
-        if (!externalId) {
-            logger.warn('No external ID found in messages', { message });
+        const contextId = this.getContextIdFromMessages(messages);
+        if (!contextId) {
+            logger.warn('No context ID found in messages', { message });
             return Promise.resolve();
         }
-        logger = logger.child({ externalId });
+        logger = logger.child({ contextId });
 
-        const story = await this.loadOrCreateStory(externalId, logger);
+        const story = await this.loadOrCreateStory(contextId, logger);
         logger = logger.child({ storyId: story.id });
 
         logger.info('Start message processing', { messages });
@@ -103,23 +103,23 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Extracts the external ID from the first message in the array.
+     * Extracts the context ID from the first message in the array.
      */
-    private getExternalIdFromMessages(messages: LoggedIOMessage[]): Id | undefined {
-        if (messages.length === 0 || !messages[0]?.externalId) {
+    private getContextIdFromMessages(messages: LoggedIOMessage[]): Id | undefined {
+        if (messages.length === 0 || !messages[0]?.contextId) {
             return undefined;
         }
-        return createId(messages[0].externalId);
+        return createId(messages[0].contextId);
     }
 
     /**
-     * Loads an existing story by external ID or creates a new one if none exists.
+     * Loads an existing story by context ID or creates a new one if none exists.
      */
-    private async loadOrCreateStory(externalId: Id, logger: Logger): Promise<Story> {
+    private async loadOrCreateStory(contextId: Id, logger: Logger): Promise<Story> {
         const storyRepository = await this.entityManager.getRepository(StoryRepository);
         let story: Story;
         try {
-            story = await storyRepository.findOrCreateActiveStoryForExternalId(externalId);
+            story = await storyRepository.findOrCreateActiveStoryForContextId(contextId);
         } catch (error) {
             logger.error('Failed to load or create story', error);
             throw error;
