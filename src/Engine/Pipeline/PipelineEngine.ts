@@ -4,18 +4,19 @@ import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import { StoryRepository } from '../../Contracts/Domain/Story/StoryRepository.js';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
 import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessage } from '../../Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { Logger } from '../../Contracts/Logger/Logger.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
 import { sanitizeMessageArray } from '../sanitizeMessageArray.js';
 import type { PipelineOperation } from './PipelineOperation.js';
+import type { PipelineOperationMessage } from './PipelineOperationMessage.js';
 import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
-type IncomingMessage = IOMessage | IOMessage[];
+type IncomingData = IOMessageInbound | IOMessageInbound[];
 
 interface PipelineResult {
-    readonly newMessages: IOMessage[];
+    readonly newMessages: PipelineOperationMessage[];
     readonly updatedStory: Story;
 }
 
@@ -37,7 +38,7 @@ export class PipelineEngine implements Engine {
     /**
      * Handles incoming messages by processing them through the pipeline.
      */
-    async handle(message: IncomingMessage): Promise<void> {
+    async handle(message: IncomingData): Promise<void> {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
 
         const messages = await this.sanitizeAndLogIncomingMessages(message, logger);
@@ -67,7 +68,7 @@ export class PipelineEngine implements Engine {
      * Sanitizes incoming messages, then persists them to the database.
      */
     private async sanitizeAndLogIncomingMessages(
-        message: IncomingMessage,
+        message: IncomingData,
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         const sanitizedMessages = sanitizeMessageArray(message, logger);
@@ -85,11 +86,11 @@ export class PipelineEngine implements Engine {
      * Persists the incoming messages and filters out those that are already handled or not inbound.
      */
     private async persistIncomingMessages(
-        messages: IOMessage[],
+        messages: IOMessageInbound[],
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         const repo = await this.entityManager.getRepository(LoggedIOMessageRepository);
-        const persistedMessages = await repo.persist(messages);
+        const persistedMessages = await repo.persistInbound(messages);
         const unhandledInboundMessages = persistedMessages.filter((message) => {
             if (message.isHandled) {
                 logger.warn('Message was already handled', { message });
@@ -135,7 +136,7 @@ export class PipelineEngine implements Engine {
         messages: LoggedIOMessage[],
         logger: Logger,
     ): Promise<PipelineResult> {
-        const newMessages: IOMessage[] = [];
+        const newMessages: PipelineOperationMessage[] = [];
         let updatedStory = story;
         for (const operation of this.operations) {
             const result = await this.runPipelineOperation(
@@ -193,35 +194,58 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Stores all changes made by pipeline.
+     * Saves pipeline results before sending persisted messages.
      */
     private async storePipelineResults(
         incomingMessages: LoggedIOMessage[],
         pipelineResult: PipelineResult,
         logger: Logger,
     ): Promise<void> {
-        let sentMessages: IOMessage[];
+        let outboundMessages: LoggedIOMessage[];
+        let outboundMessageRepository: LoggedIOMessageRepository;
         try {
-            sentMessages = await this.messageSender.send(pipelineResult.newMessages);
-        } catch (error) {
-            logger.error('Pipeline message sending failed', error, { pipelineResult });
-            throw error;
-        }
-
-        try {
-            await this.entityManager.runInTransaction(async (em) => {
+            outboundMessages = await this.entityManager.runInTransaction(async (em) => {
                 const storyRepository = await em.getRepository(StoryRepository);
                 await storyRepository.save(pipelineResult.updatedStory);
                 const messageRepository = await em.getRepository(LoggedIOMessageRepository);
-                const outboundLoggedMessages = await messageRepository.persist(sentMessages);
+                const outboundLoggedMessages = await messageRepository.persistOutbound(
+                    pipelineResult.newMessages,
+                );
                 await messageRepository.markAllHandled(
                     [...incomingMessages, ...outboundLoggedMessages],
                     { storyId: pipelineResult.updatedStory.id },
                 );
+                return outboundLoggedMessages;
             });
+            if (outboundMessages.length === 0) {
+                return;
+            }
+            outboundMessageRepository =
+                await this.entityManager.getRepository(LoggedIOMessageRepository);
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
             throw error;
+        }
+
+        for (const message of outboundMessages) {
+            let messageContextId: Id;
+            try {
+                messageContextId = await this.messageSender.send({
+                    messageLocalId: createId(message.id),
+                    contextId: message.contextId,
+                    content: message.content,
+                });
+            } catch (error) {
+                logger.error('Pipeline message sending failed', error, { pipelineResult });
+                throw error;
+            }
+
+            try {
+                await outboundMessageRepository.markHandled(message, { messageContextId });
+            } catch (error) {
+                logger.error('Pipeline updates failed', error, { pipelineResult });
+                throw error;
+            }
         }
     }
 }

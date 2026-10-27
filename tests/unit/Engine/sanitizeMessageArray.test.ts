@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
-import type { IOMessage } from '../../../src/Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import type { Logger } from '../../../src/Contracts/Logger/Logger.js';
 import { createId } from '../../../src/Contracts/Shared/Id.js';
 import { sanitizeMessageArray } from '../../../src/Engine/sanitizeMessageArray.js';
@@ -9,8 +9,7 @@ const createMessage = (
     messageContextId: string,
     createdAt: string,
     contextId = 'session-one',
-): IOMessage => ({
-    type: 'inbound',
+): IOMessageInbound => ({
     messageContextId: createId(messageContextId),
     contextId: createId(contextId),
     userId: createId('user-one'),
@@ -24,24 +23,22 @@ const createLogger = () => {
 };
 
 describe('sanitizeMessageArray', () => {
-    test.each<IOMessage['type']>(['inbound', 'outbound'])(
-        'wraps a single %s message in an array',
-        (type) => {
-            const message: IOMessage = {
-                ...createMessage('one', '2026-01-01T00:00:00.000Z'),
-                type,
-            };
+    test('accepts inbound messages without a direction field', () => {
+        const message: IOMessageInbound = {
+            messageContextId: createId('inbound-message'),
+            contextId: createId('session-one'),
+            userId: createId('user-one'),
+            content: 'Incoming message.',
+            createdAt: new Date('2026-01-01T00:00:00Z'),
+        };
 
-            expect(sanitizeMessageArray(message)).toEqual([message]);
-        },
-    );
+        expect(sanitizeMessageArray(message)).toEqual([message]);
+        expect(sanitizeMessageArray([message])).toEqual([message]);
+    });
 
     test('sorts messages by creation time without changing the input array', () => {
         const first = createMessage('first', '2026-01-01T00:00:00.000Z');
-        const second: IOMessage = {
-            ...createMessage('second', '2026-01-02T00:00:00.000Z'),
-            type: 'outbound',
-        };
+        const second = createMessage('second', '2026-01-02T00:00:00.000Z');
         const third = createMessage('third', '2026-01-03T00:00:00.000Z');
         const input = [third, first, second];
 
@@ -78,7 +75,7 @@ describe('sanitizeMessageArray', () => {
     test('filters null and undefined entries from runtime input', () => {
         const message = createMessage('one', '2026-01-01T00:00:00.000Z');
         const { logger, warn } = createLogger();
-        const input = [null, message, undefined] as unknown as IOMessage[];
+        const input = [null, message, undefined] as unknown as IOMessageInbound[];
 
         expect(sanitizeMessageArray(input, logger)).toEqual([message]);
         expect(warn).not.toHaveBeenCalled();
@@ -86,7 +83,7 @@ describe('sanitizeMessageArray', () => {
 
     test('returns an empty array without warning when no messages remain after filtering', () => {
         const { logger, warn } = createLogger();
-        const input = [null, undefined] as unknown as IOMessage[];
+        const input = [null, undefined] as unknown as IOMessageInbound[];
 
         expect(sanitizeMessageArray(input, logger)).toEqual([]);
         expect(warn).not.toHaveBeenCalled();
@@ -101,7 +98,7 @@ describe('sanitizeMessageArray', () => {
         const other = createMessage('other', '2026-01-01T00:00:00.000Z', 'session-two');
         const matching = createMessage('matching', '2026-01-02T00:00:00.000Z');
         const another = createMessage('another', '2026-01-04T00:00:00.000Z', 'session-three');
-        const input = [null, first, other, matching, another] as unknown as IOMessage[];
+        const input = [null, first, other, matching, another] as unknown as IOMessageInbound[];
         const { logger, warn } = createLogger();
 
         expect(sanitizeMessageArray(input, logger)).toEqual([matching, first]);
@@ -139,7 +136,7 @@ describe('sanitizeMessageArray', () => {
             const invalid = {
                 ...createMessage('invalid', '2026-01-01T00:00:00.000Z'),
                 contextId,
-            } as unknown as IOMessage;
+            } as unknown as IOMessageInbound;
             const valid = createMessage('valid', '2026-01-02T00:00:00.000Z');
             const { logger, warn } = createLogger();
 

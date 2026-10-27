@@ -2,7 +2,8 @@ import type { Expression, Kysely, SqlBool } from 'kysely';
 
 import type { LoggedIOMessage } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import type { LoggedIOMessageRepository } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
-import type { IOMessage } from '../../../Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../Contracts/Shared/Id.js';
 import type { KyselyDatabase } from '../KyselyDatabase.js';
 import {
@@ -14,9 +15,9 @@ import {
 /** Converts a stored row while preserving the original message context ID. */
 const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage => ({
     id: message.id,
-    messageContextId: createId(message.messageContextId),
+    messageContextId: message.messageContextId === null ? null : createId(message.messageContextId),
     contextId: createId(message.contextId),
-    userId: createId(message.userId),
+    userId: message.userId === null ? null : createId(message.userId),
     content: message.content,
     createdAt: message.createdAt,
     storyId: message.storyId,
@@ -28,7 +29,9 @@ const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage 
 export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
-    async persist(messages: IOMessage | IOMessage[]): Promise<LoggedIOMessage[]> {
+    async persistInbound(
+        messages: IOMessageInbound | IOMessageInbound[],
+    ): Promise<LoggedIOMessage[]> {
         const messageList = Array.isArray(messages) ? messages : [messages];
         if (messageList.length === 0) {
             return Promise.resolve([]);
@@ -51,7 +54,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             content: message.content,
             createdAt: message.createdAt,
             storyId: null,
-            type: message.type,
+            type: 'inbound',
             isHandled: false,
         }));
 
@@ -77,6 +80,39 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
                 return eb.or(ors);
             })
             .orderBy('createdAt', 'asc')
+            .execute();
+
+        return rows.map(convertKyselyToDomain);
+    }
+
+    async persistOutbound(
+        messages:
+            | Omit<IOMessageOutbound, 'messageLocalId'>
+            | Omit<IOMessageOutbound, 'messageLocalId'>[],
+    ): Promise<LoggedIOMessage[]> {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
+            return [];
+        }
+
+        const createdAt = new Date();
+        const newMessages: NewKyselyLoggedIOMessage[] = messageList.map(
+            ({ contextId, content }) => ({
+                contextId,
+                content,
+                createdAt,
+                messageContextId: null,
+                userId: null,
+                storyId: null,
+                type: 'outbound',
+                isHandled: false,
+            }),
+        );
+
+        const rows = await this.db
+            .insertInto(LOGGED_IO_MESSAGE_TABLE)
+            .values(newMessages)
+            .returningAll()
             .execute();
 
         return rows.map(convertKyselyToDomain);
@@ -116,10 +152,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .execute();
     }
 
-    private createMessageKey({
-        contextId,
-        messageContextId,
-    }: IOMessage | KyselyLoggedIOMessage): string {
+    private createMessageKey({ contextId, messageContextId }: IOMessageInbound): string {
         return JSON.stringify([contextId, messageContextId]);
     }
 }

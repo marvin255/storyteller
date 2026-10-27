@@ -8,9 +8,9 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
     await db.schema
         .createTable(LOGGED_IO_MESSAGE_TABLE)
         .addColumn('id', 'integer', (col) => col.generatedByDefaultAsIdentity().primaryKey())
-        .addColumn('messageContextId', 'varchar(50)', (col) => col.notNull())
+        .addColumn('messageContextId', 'varchar(50)')
         .addColumn('contextId', 'varchar(50)', (col) => col.notNull())
-        .addColumn('userId', 'varchar(50)', (col) => col.notNull())
+        .addColumn('userId', 'varchar(50)')
         .addColumn('content', 'text', (col) => col.notNull())
         .addColumn('createdAt', 'timestamptz', (col) => col.notNull())
         .addColumn('storyId', 'integer', (col) => col.references('story.id'))

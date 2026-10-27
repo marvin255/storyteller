@@ -4,7 +4,8 @@ import type { Readable, Writable } from 'node:stream';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
 import type { IOChannelListener } from '../../Contracts/IOChannel/IOChannelListener.js';
 import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.js';
-import type { IOMessage } from '../../Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
 
 type IOChannelConsoleCommand = Readonly<{
@@ -59,15 +60,10 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         });
     }
 
-    send(message: IOMessage | IOMessage[]): Promise<IOMessage[]> {
-        const messages = Array.isArray(message) ? message : [message];
-        messages
-            .map((outboundMessage) => this.formatOutboundMessage(outboundMessage))
-            .forEach((formattedMessage) => {
-                this.write(formattedMessage);
-            });
+    send(message: IOMessageOutbound): Promise<Id> {
+        this.write(this.formatOutboundMessage(message));
         this.writetMessagePlaceholder();
-        return Promise.resolve(messages);
+        return Promise.resolve(createRandomId());
     }
 
     private async handleLine(
@@ -85,9 +81,8 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         await engine.handle(this.createInboundMessage(trimmedLine));
     }
 
-    private createInboundMessage(message: string): IOMessage {
+    private createInboundMessage(message: string): IOMessageInbound {
         return {
-            type: 'inbound',
             messageContextId: createRandomId(),
             contextId: this.contextId,
             userId: this.userId,
@@ -96,7 +91,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         };
     }
 
-    private formatOutboundMessage(message: IOMessage): string {
+    private formatOutboundMessage(message: IOMessageOutbound): string {
         return this.formatMessage(this.channelId, message.contextId, message.content);
     }
 

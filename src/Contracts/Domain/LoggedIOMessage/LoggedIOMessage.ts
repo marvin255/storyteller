@@ -1,16 +1,18 @@
-import type { Id } from '../../Shared/Id.js';
+import type { IOMessageInbound } from '../../IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
+import { createId, type Id } from '../../Shared/Id.js';
 import type { Story } from '../Story/Story.js';
 
 /** A persisted message with an optional story and engine processing state. */
 export interface LoggedIOMessage {
     /** Database row ID. */
     id: number;
-    /** Message context ID, unique within its external context. */
-    messageContextId: Id;
+    /** External message ID, unique within its context, or null if unassigned. */
+    messageContextId: Id | null;
     /** External context ID grouping related messages. */
     contextId: Id;
-    /** User ID associated with the message. */
-    userId: Id;
+    /** Associated user ID, or null if unassigned. */
+    userId: Id | null;
     /** Linked story ID, or null if unassigned. */
     storyId: Story['id'] | null;
     /** Message direction relative to the engine. */
@@ -21,4 +23,44 @@ export interface LoggedIOMessage {
     isHandled: boolean;
     /** Original message creation time. */
     createdAt: Date;
+}
+
+/** Converts an inbound log to an incoming message. */
+export function convertToIOMessageInbound(message: LoggedIOMessage): IOMessageInbound {
+    if (message.type !== 'inbound') {
+        throw new Error(
+            `Cannot convert to IOMessageInbound: expected type "inbound", received "${message.type}"`,
+        );
+    }
+
+    if (!message.messageContextId) {
+        throw new Error(`Cannot convert to IOMessageInbound: messageContextId is null`);
+    }
+
+    if (!message.userId) {
+        throw new Error(`Cannot convert to IOMessageInbound: userId is null`);
+    }
+
+    return {
+        messageContextId: message.messageContextId,
+        contextId: message.contextId,
+        userId: message.userId,
+        content: message.content,
+        createdAt: message.createdAt,
+    };
+}
+
+/** Converts an outbound log, using its row ID as the local message ID. */
+export function convertToIOMessageOutbound(message: LoggedIOMessage): IOMessageOutbound {
+    if (message.type !== 'outbound') {
+        throw new Error(
+            `Cannot convert to IOMessageOutbound: expected type "outbound", received "${message.type}"`,
+        );
+    }
+
+    return {
+        messageLocalId: createId(message.id),
+        contextId: message.contextId,
+        content: message.content,
+    };
 }

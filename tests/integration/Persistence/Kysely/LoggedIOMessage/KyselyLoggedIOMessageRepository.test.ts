@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from '@jest/globals';
 
 import type { LoggedIOMessage } from '../../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import type { Story } from '../../../../../src/Contracts/Domain/Story/Story.js';
-import type { IOMessage } from '../../../../../src/Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../../../../src/Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
 import { LOGGED_IO_MESSAGE_TABLE } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessage.js';
 import { KyselyLoggedIOMessageRepository } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
@@ -22,18 +23,18 @@ describe('KyselyLoggedIOMessageRepository', () => {
         other: createId('KyselyLoggedIOMessageRepository-456'),
         overlapping: createId('KyselyLoggedIOMessageRepository-123-part'),
     };
-    const outboundMessage: IOMessage = {
+    const outboundMessage = {
         type: 'outbound',
         messageContextId: createId('message-123'),
         contextId: contextIds.matching,
         userId: createId('user-456'),
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
         createdAt: new Date('2026-01-01T00:00:00Z'),
-    };
-    const inboundMessage: IOMessage = {
+    } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'isHandled'>;
+    const inboundMessage = {
         ...outboundMessage,
         type: 'inbound',
-    };
+    } satisfies IOMessageInbound & Pick<LoggedIOMessage, 'type'>;
 
     beforeEach(async () => {
         for (const contextId of Object.values(contextIds)) {
@@ -44,18 +45,310 @@ describe('KyselyLoggedIOMessageRepository', () => {
         }
     });
 
-    describe('persist', () => {
-        test.each([inboundMessage, outboundMessage])(
+    describe('persistOutbound', () => {
+        const message: Omit<IOMessageOutbound, 'messageLocalId'> = {
+            contextId: contextIds.matching,
+            content: outboundMessage.content,
+        };
+
+        test('logs a single outbound message with nullable IDs and a creation time', async () => {
+            await createInDb(STORY_TABLE, {
+                contextId: message.contextId,
+                status: 'new',
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+            const startedAt = Date.now();
+
+            const logged = await repository.persistOutbound(message);
+
+            expect(logged).toEqual([
+                {
+                    id: expect.any(Number),
+                    contextId: message.contextId,
+                    content: message.content,
+                    type: 'outbound',
+                    messageContextId: null,
+                    userId: null,
+                    storyId: null,
+                    isHandled: false,
+                    createdAt: expect.any(Date),
+                },
+            ]);
+            expect(logged[0]?.id).toBeGreaterThan(0);
+            expect(logged[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(startedAt);
+            expect(logged[0]?.createdAt.getTime()).toBeLessThanOrEqual(Date.now());
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual(logged);
+        });
+
+        test('inserts repeated messages as separate logs within a batch', async () => {
+            const second = { ...message, content: 'Another outbound message.' };
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistOutbound([message, message, second]);
+
+            expect(logged).toHaveLength(3);
+            expect(new Set(logged.map(({ id }) => id)).size).toBe(3);
+            expect(logged).toEqual(
+                [message, message, second].map((item) => ({
+                    id: expect.any(Number),
+                    contextId: item.contextId,
+                    content: item.content,
+                    type: 'outbound',
+                    messageContextId: null,
+                    userId: null,
+                    storyId: null,
+                    isHandled: false,
+                    createdAt: expect.any(Date),
+                })),
+            );
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual(expect.arrayContaining(logged));
+        });
+
+        test('keeps contexts separate without returning unrelated logs', async () => {
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: null,
+                isHandled: false,
+            });
+            const other = {
+                ...message,
+                contextId: contextIds.other,
+            };
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistOutbound([message, other]);
+
+            expect(logged).toHaveLength(2);
+            expect(logged.map(({ contextId }) => contextId)).toEqual(
+                expect.arrayContaining([message.contextId, other.contextId]),
+            );
+            expect(logged).not.toContainEqual(stored);
+            for (const item of logged) {
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: item.id }),
+                ).resolves.toEqual([item]);
+            }
+            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id })).resolves.toEqual(
+                [stored],
+            );
+        });
+
+        test('creates new logs for repeated calls', async () => {
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const first = await repository.persistOutbound(message);
+            const second = await repository.persistOutbound(message);
+
+            expect(second).toHaveLength(1);
+            expect(second[0]?.id).not.toBe(first[0]?.id);
+            const stored = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
+                contextId: message.contextId,
+            });
+            expect(stored).toHaveLength(2);
+            expect(stored).toEqual(expect.arrayContaining([...first, ...second]));
+        });
+
+        test('returns an empty list without changing stored messages for an empty batch', async () => {
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...outboundMessage,
+                storyId: null,
+                isHandled: false,
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await expect(repository.persistOutbound([])).resolves.toEqual([]);
+
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual([stored]);
+        });
+    });
+
+    describe('persistInbound', () => {
+        const message: IOMessageInbound = {
+            messageContextId: inboundMessage.messageContextId,
+            contextId: inboundMessage.contextId,
+            userId: inboundMessage.userId,
+            content: inboundMessage.content,
+            createdAt: inboundMessage.createdAt,
+        };
+
+        test('logs a single inbound message as unhandled without linking an active story', async () => {
+            await createInDb(STORY_TABLE, {
+                contextId: message.contextId,
+                status: 'new',
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistInbound(message);
+
+            expect(logged).toEqual([
+                {
+                    ...message,
+                    id: expect.any(Number),
+                    type: 'inbound',
+                    storyId: null,
+                    isHandled: false,
+                },
+            ]);
+            expect(logged[0]?.id).toBeGreaterThan(0);
+            await expect(repository.persistInbound(message)).resolves.toEqual(logged);
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual(logged);
+        });
+
+        test('deduplicates a batch using its first values and returns messages by creation time', async () => {
+            const earlier = {
+                ...message,
+                messageContextId: createId('earlier-message'),
+                content: 'Earlier message.',
+                createdAt: new Date('2025-12-31T23:59:59.678Z'),
+            };
+            const duplicate = {
+                ...message,
+                userId: createId('changed-user'),
+                content: 'Duplicate content.',
+                createdAt: new Date('2025-01-01T00:00:00Z'),
+            };
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistInbound([message, earlier, duplicate]);
+
+            expect(logged).toEqual(
+                [earlier, message].map((item) => ({
+                    ...item,
+                    id: expect.any(Number),
+                    type: 'inbound',
+                    storyId: null,
+                    isHandled: false,
+                })),
+            );
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual(expect.arrayContaining(logged));
+        });
+
+        test('returns existing and new messages without changing stored contents or processing state', async () => {
+            const story = await createInDb(STORY_TABLE, {
+                contextId: message.contextId,
+                status: 'closed',
+            });
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: story.id,
+                isHandled: true,
+            });
+            const newMessage = {
+                ...message,
+                messageContextId: createId('new-message'),
+                createdAt: new Date('2026-02-01T00:00:00Z'),
+            };
+            const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                messageContextId: createId('unrelated-message'),
+                storyId: null,
+                isHandled: false,
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistInbound([
+                newMessage,
+                {
+                    ...message,
+                    content: 'Changed content.',
+                    createdAt: new Date('2026-03-01T00:00:00Z'),
+                },
+            ]);
+
+            expect(logged).toEqual([
+                stored,
+                {
+                    ...newMessage,
+                    id: expect.any(Number),
+                    type: 'inbound',
+                    storyId: null,
+                    isHandled: false,
+                },
+            ]);
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual(expect.arrayContaining([...logged, unrelated]));
+        });
+
+        test('keeps matching message IDs in different contexts separate', async () => {
+            const otherContextMessage = { ...message, contextId: contextIds.other };
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            const logged = await repository.persistInbound([message, otherContextMessage]);
+
+            expect(logged).toHaveLength(2);
+            expect(logged).toEqual(
+                expect.arrayContaining(
+                    [message, otherContextMessage].map((item) => ({
+                        ...item,
+                        id: expect.any(Number),
+                        type: 'inbound',
+                        storyId: null,
+                        isHandled: false,
+                    })),
+                ),
+            );
+            for (const item of logged) {
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: item.contextId }),
+                ).resolves.toEqual([item]);
+            }
+        });
+
+        test('returns an empty list without changing stored messages for an empty batch', async () => {
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: null,
+                isHandled: false,
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await expect(repository.persistInbound([])).resolves.toEqual([]);
+
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+            ).resolves.toEqual([stored]);
+        });
+    });
+
+    test('persistInbound preserves a stored null userId when returning an existing message', async () => {
+        const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+            ...inboundMessage,
+            userId: null,
+            storyId: null,
+            isHandled: false,
+        });
+        const repository = new KyselyLoggedIOMessageRepository(database());
+
+        await expect(repository.persistInbound(inboundMessage)).resolves.toEqual([stored]);
+
+        await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id })).resolves.toEqual([
+            stored,
+        ]);
+    });
+
+    describe('persistInbound edge cases', () => {
+        test.each([inboundMessage])(
             'persists a single $type message and returns it in an array',
             async (message) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persist(message);
+                const logged = await repository.persistInbound(message);
 
                 expect(logged).toEqual([
                     { ...message, id: expect.any(Number), storyId: null, isHandled: false },
                 ]);
-                await expect(repository.persist(message)).resolves.toEqual(logged);
+                await expect(repository.persistInbound(message)).resolves.toEqual(logged);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
                 ).resolves.toEqual(logged);
@@ -70,7 +363,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await expect(repository.persist([])).resolves.toEqual([]);
+            await expect(repository.persistInbound([])).resolves.toEqual([]);
 
             await expect(
                 selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
@@ -91,38 +384,12 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     },
                 ],
             },
-            {
-                type: 'outbound',
-                messages: [
-                    outboundMessage,
-                    {
-                        ...outboundMessage,
-                        messageContextId: createId('second-message'),
-                        userId: createId('second-user'),
-                        content: 'Another outgoing message.',
-                        createdAt: new Date('2025-12-31T23:59:59.678Z'),
-                    },
-                ],
-            },
-            {
-                type: 'mixed inbound/outbound',
-                messages: [
-                    inboundMessage,
-                    {
-                        ...outboundMessage,
-                        messageContextId: createId('second-message'),
-                        userId: createId('second-user'),
-                        content: 'An outgoing message in a mixed batch.',
-                        createdAt: new Date('2025-12-31T23:59:59.678Z'),
-                    },
-                ],
-            },
         ])(
             'creates unhandled $type messages with generated IDs and returns them by ascending creation time',
             async ({ messages }) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persist(messages);
+                const logged = await repository.persistInbound(messages);
 
                 expect(logged).toHaveLength(messages.length);
                 expect(logged).toEqual(
@@ -143,7 +410,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 expect(stored).toHaveLength(logged.length);
                 expect(stored).toEqual(expect.arrayContaining(logged));
 
-                const repeated = await repository.persist(messages);
+                const repeated = await repository.persistInbound(messages);
 
                 expect(repeated).toEqual(logged);
                 const afterRepeat = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
@@ -154,7 +421,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             },
         );
 
-        test.each([inboundMessage, outboundMessage])(
+        test.each([inboundMessage])(
             'leaves new $type messages unlinked even when an active story exists',
             async (message) => {
                 await createInDb(STORY_TABLE, {
@@ -167,7 +434,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 ];
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persist(messages);
+                const logged = await repository.persistInbound(messages);
 
                 const expected = messages.map((item) => ({
                     ...item,
@@ -200,7 +467,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
                 await expect(
-                    repository.persist([
+                    repository.persistInbound([
                         {
                             ...inboundMessage,
                             userId: createId('changed-user'),
@@ -236,7 +503,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const newMessage = { ...inboundMessage, messageContextId: createId('new-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persist([newMessage, inboundMessage]);
+            const logged = await repository.persistInbound([newMessage, inboundMessage]);
 
             const expected = {
                 ...newMessage,
@@ -291,7 +558,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const inputOrder = messages.slice();
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persist(messages);
+            const logged = await repository.persistInbound(messages);
 
             expect(logged).toEqual([
                 earliest,
@@ -337,7 +604,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persist([secondMessage, inboundMessage]);
+            const logged = await repository.persistInbound([secondMessage, inboundMessage]);
 
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([first, second]));
@@ -364,7 +631,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const message = { ...inboundMessage, contextId: contextIds.other };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persist([message]);
+            const logged = await repository.persistInbound([message]);
 
             expect(logged).toEqual([
                 { ...message, id: expect.any(Number), storyId: null, isHandled: false },
@@ -390,23 +657,12 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     },
                 ],
             },
-            {
-                type: 'outbound',
-                messages: [
-                    outboundMessage,
-                    {
-                        ...outboundMessage,
-                        content: 'Duplicate.',
-                        createdAt: new Date('2025-12-31T00:00:00Z'),
-                    },
-                ],
-            },
         ])(
             'keeps the first new $type message when a pair is repeated in a batch',
             async ({ messages }) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persist(messages);
+                const logged = await repository.persistInbound(messages);
 
                 expect(logged).toEqual([
                     { ...messages[0], id: expect.any(Number), storyId: null, isHandled: false },
@@ -425,9 +681,9 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await expect(repository.persist([inboundMessage, inboundMessage])).resolves.toEqual([
-                stored,
-            ]);
+            await expect(
+                repository.persistInbound([inboundMessage, inboundMessage]),
+            ).resolves.toEqual([stored]);
             await expect(
                 selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
             ).resolves.toEqual([stored]);
@@ -447,7 +703,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const newMessage = { ...inboundMessage, messageContextId: createId('part-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persist([existingMessage, newMessage]);
+            const logged = await repository.persistInbound([existingMessage, newMessage]);
 
             const expected = {
                 ...newMessage,
@@ -480,6 +736,8 @@ describe('KyselyLoggedIOMessageRepository', () => {
             'messageContextId and storyId',
             'userId and storyId',
             'all',
+            'clear message context',
+            'clear user',
             'clear story',
         ] as const)(
             'applies the supplied updates (%s) and preserves omitted fields',
@@ -528,6 +786,8 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         userId: createId('updated-user'),
                         storyId: newStory.id,
                     },
+                    'clear message context': { messageContextId: null },
+                    'clear user': { userId: null },
                     'clear story': { storyId: null },
                 };
                 const updates = updatesByFields[fields];
@@ -624,7 +884,47 @@ describe('KyselyLoggedIOMessageRepository', () => {
     });
 
     describe('markAllHandled', () => {
-        test.each(['omitted', 'none', 'userId', 'storyId', 'all', 'clear story'] as const)(
+        test('marks messages without external message IDs handled by their row IDs', async () => {
+            const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                messageContextId: null,
+                storyId: null,
+                isHandled: false,
+            });
+            const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...outboundMessage,
+                messageContextId: null,
+                storyId: null,
+                isHandled: false,
+            });
+            const messages: LoggedIOMessage[] = [first, second].map((message) => ({
+                ...message,
+                contextId: inboundMessage.contextId,
+                userId: inboundMessage.userId,
+                messageContextId: null,
+            }));
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await repository.markAllHandled(messages);
+
+            await expect(
+                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
+            ).resolves.toEqual(
+                expect.arrayContaining(
+                    [first, second].map((message) => ({ ...message, isHandled: true })),
+                ),
+            );
+        });
+
+        test.each([
+            'omitted',
+            'none',
+            'userId',
+            'storyId',
+            'all',
+            'clear user',
+            'clear story',
+        ] as const)(
             'applies bulk updates (%s) while preserving message context IDs and omitted fields',
             async (fields) => {
                 const originalStory = await createInDb(STORY_TABLE, {
@@ -661,6 +961,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     userId: { userId: createId('updated-user') },
                     storyId: { storyId: newStory.id },
                     all: { userId: createId('updated-user'), storyId: newStory.id },
+                    'clear user': { userId: null },
                     'clear story': { storyId: null },
                 };
                 const updates = updatesByFields[fields];

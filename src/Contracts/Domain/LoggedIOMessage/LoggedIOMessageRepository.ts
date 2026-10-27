@@ -1,14 +1,25 @@
-import type { IOMessage } from '../../IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
 /** Provides access to logged inbound and outbound messages. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts one or more I/O messages if they are not already logged.
-     * Returns the logged messages for the inserted rows and already logged messages.
+     * Inserts new inbound messages as unhandled and unlinked to a story.
+     * Returns new and existing messages ordered by creation time.
      */
-    persist(messages: IOMessage | IOMessage[]): Promise<LoggedIOMessage[]>;
+    persistInbound(messages: IOMessageInbound | IOMessageInbound[]): Promise<LoggedIOMessage[]>;
+
+    /**
+     * Inserts every outbound message as a new, unhandled log.
+     * External message, user, and story IDs start as null.
+     */
+    persistOutbound(
+        messages:
+            | Omit<IOMessageOutbound, 'messageLocalId'>
+            | Omit<IOMessageOutbound, 'messageLocalId'>[],
+    ): Promise<LoggedIOMessage[]>;
 
     /** Mark the selected logs handled, updating only supplied fields and preserving omitted fields. */
     markAllHandled(

@@ -4,7 +4,8 @@ import { PassThrough, type Readable, type Writable } from 'node:stream';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { Engine } from '../../../../src/Contracts/Engine/Engine.js';
-import type { IOMessage } from '../../../../src/Contracts/IOChannel/IOMessage.js';
+import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
 import { IOChannelConsole } from '../../../../src/IOChannel/Console/IOChannelConsole.js';
 
@@ -68,12 +69,9 @@ describe('IOChannelConsole', () => {
 
         consoleChannel.attachEngine(engine);
         await consoleChannel.send({
-            type: 'outbound',
-            messageContextId: createId('message'),
+            messageLocalId: createId('message'),
             contextId: createId('reply-session'),
-            userId,
             content: 'Default channel response.',
-            createdAt: new Date('2026-01-01T00:00:00Z'),
         });
 
         expect(createInterface).toHaveBeenCalledWith({
@@ -98,7 +96,6 @@ describe('IOChannelConsole', () => {
             /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
         );
         expect(message).toEqual({
-            type: 'inbound',
             messageContextId: message.messageContextId,
             contextId,
             userId,
@@ -246,22 +243,21 @@ describe('IOChannelConsole', () => {
             contextId,
         );
 
-        const message: IOMessage = {
-            type: 'outbound',
-            messageContextId: createId('message'),
+        const message: IOMessageOutbound = {
+            messageLocalId: createId('message'),
             contextId: createId('reply-session'),
-            userId,
             content: 'A lantern flickers.',
-            createdAt: new Date('2026-01-01T00:00:00Z'),
         };
 
-        await expect(consoleChannel.send(message)).resolves.toEqual([message]);
+        const messageContextId = await consoleChannel.send(message);
+        expect(messageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(messageContextId).not.toBe(message.messageLocalId);
         expect(output.write).toHaveBeenCalledWith(
             'channel (reply-session) > A lantern flickers.\n',
         );
     });
 
-    test('sends each outbound message when given an array', async () => {
+    test('returns distinct external IDs when messages are sent individually', async () => {
         const output = createOutput();
         const consoleChannel = new IOChannelConsole(
             new PassThrough(),
@@ -271,43 +267,26 @@ describe('IOChannelConsole', () => {
             contextId,
         );
 
-        const messages: IOMessage[] = [
+        const messages: [IOMessageOutbound, IOMessageOutbound] = [
             {
-                type: 'outbound',
-                messageContextId: createId('first'),
+                messageLocalId: createId('first'),
                 contextId: createId('reply-session'),
-                userId,
                 content: 'First line.',
-                createdAt: new Date('2026-01-01T00:00:00Z'),
             },
             {
-                type: 'outbound',
-                messageContextId: createId('second'),
+                messageLocalId: createId('second'),
                 contextId: createId('reply-session'),
-                userId,
                 content: 'Second line.',
-                createdAt: new Date('2026-01-01T00:00:00Z'),
             },
         ];
 
-        await expect(consoleChannel.send(messages)).resolves.toEqual(messages);
+        const firstMessageContextId = await consoleChannel.send(messages[0]);
+        const secondMessageContextId = await consoleChannel.send(messages[1]);
+        expect(firstMessageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(secondMessageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(secondMessageContextId).not.toBe(firstMessageContextId);
         expect(output.write).toHaveBeenNthCalledWith(1, 'channel (reply-session) > First line.\n');
-        expect(output.write).toHaveBeenNthCalledWith(2, 'channel (reply-session) > Second line.\n');
-    });
-
-    test('returns an empty array when no messages are sent', async () => {
-        const output = createOutput();
-        const consoleChannel = new IOChannelConsole(
-            new PassThrough(),
-            output,
-            channelId,
-            userId,
-            contextId,
-        );
-
-        await expect(consoleChannel.send([])).resolves.toEqual([]);
-        expect(output.write).toHaveBeenCalledTimes(1);
-        expect(output.write).toHaveBeenCalledWith('initial-user (initial-session) > ');
+        expect(output.write).toHaveBeenNthCalledWith(3, 'channel (reply-session) > Second line.\n');
     });
 
     function attachConsole(): {
@@ -341,7 +320,7 @@ describe('IOChannelConsole', () => {
 
     function getHandledMessage(
         engine: Engine & { handle: jest.MockedFunction<Engine['handle']> },
-    ): IOMessage {
+    ): IOMessageInbound {
         const [message] = engine.handle.mock.calls[0] ?? [];
         if (message === undefined || Array.isArray(message)) {
             throw new Error('Expected engine to handle one inbound message');
