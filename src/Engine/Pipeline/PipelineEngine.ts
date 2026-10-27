@@ -89,7 +89,7 @@ export class PipelineEngine implements Engine {
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         const repo = await this.entityManager.getRepository(LoggedIOMessageRepository);
-        const persistedMessages = await repo.persistIOMessages(messages);
+        const persistedMessages = await repo.persist(messages);
         const unhandledInboundMessages = persistedMessages.filter((message) => {
             if (message.isHandled) {
                 logger.warn('Message was already handled', { message });
@@ -213,13 +213,10 @@ export class PipelineEngine implements Engine {
                 const storyRepository = await em.getRepository(StoryRepository);
                 await storyRepository.save(pipelineResult.updatedStory);
                 const messageRepository = await em.getRepository(LoggedIOMessageRepository);
-                const outboundLoggedMessages = await messageRepository.persistIOMessages(
-                    sentMessages,
-                    pipelineResult.updatedStory,
-                );
+                const outboundLoggedMessages = await messageRepository.persist(sentMessages);
                 await messageRepository.markAllHandled(
                     [...incomingMessages, ...outboundLoggedMessages],
-                    pipelineResult.updatedStory,
+                    { storyId: pipelineResult.updatedStory.id },
                 );
             });
         } catch (error) {

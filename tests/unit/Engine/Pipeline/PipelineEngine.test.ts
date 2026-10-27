@@ -44,9 +44,10 @@ const createOperation = (result: PipelineOperationResult = { stopProcessing: fal
 
 const createRepositories = (story: Story) => ({
     messages: {
-        persistIOMessages: jest
-            .fn<LoggedIOMessageRepository['persistIOMessages']>()
-            .mockResolvedValue([]),
+        markHandled: jest
+            .fn<LoggedIOMessageRepository['markHandled']>()
+            .mockResolvedValue(undefined),
+        persist: jest.fn<LoggedIOMessageRepository['persist']>().mockResolvedValue([]),
         markAllHandled: jest
             .fn<LoggedIOMessageRepository['markAllHandled']>()
             .mockResolvedValue(undefined),
@@ -98,7 +99,7 @@ const createHarness = (operations = [createOperation()]) => {
     const logger = createTestLogger();
     const engine = new PipelineEngine(operations, entityManager, { send }, logger);
     sanitizeMessageArray.mockReturnValue([input]);
-    repositories.messages.persistIOMessages.mockResolvedValue(incoming);
+    repositories.messages.persist.mockResolvedValue(incoming);
 
     return {
         engine,
@@ -146,8 +147,8 @@ describe('PipelineEngine', () => {
 
                 expect(sanitizeMessageArray).toHaveBeenCalledTimes(1);
                 expect(sanitizeMessageArray).toHaveBeenCalledWith(input, h.logger);
-                expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledTimes(1);
-                expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledWith(sanitized);
+                expect(h.repositories.messages.persist).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.persist).toHaveBeenCalledWith(sanitized);
                 expect(
                     h.repositories.stories.findOrCreateActiveStoryForExternalId,
                 ).toHaveBeenCalledTimes(1);
@@ -220,12 +221,12 @@ describe('PipelineEngine', () => {
         ])('stops when there are $name', async ({ messages }) => {
             const h = createHarness();
             sanitizeMessageArray.mockReturnValue([]);
-            h.repositories.messages.persistIOMessages.mockResolvedValue(messages);
+            h.repositories.messages.persist.mockResolvedValue(messages);
 
             await h.engine.handle([]);
 
-            expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledTimes(1);
-            expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledWith([]);
+            expect(h.repositories.messages.persist).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persist).toHaveBeenCalledWith([]);
             expect(h.getRepository).toHaveBeenCalledTimes(1);
             expect(h.operations[0]?.run).not.toHaveBeenCalled();
             expect(h.runInTransaction).not.toHaveBeenCalled();
@@ -258,7 +259,7 @@ describe('PipelineEngine', () => {
             const handled = createLoggedMessage({ id: 2, isHandled: true });
             const outbound = createLoggedMessage({ id: 3, type: 'outbound' });
             const other = createLoggedMessage({ id: 4 });
-            h.repositories.messages.persistIOMessages.mockResolvedValue([
+            h.repositories.messages.persist.mockResolvedValue([
                 handled,
                 ...h.incoming,
                 outbound,
@@ -276,7 +277,9 @@ describe('PipelineEngine', () => {
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledWith(
                 expected,
-                h.story,
+                {
+                    storyId: h.story.id,
+                },
             );
             expect(h.logger.getEntries().filter((entry) => entry.level === 'warn')).toEqual([
                 {
@@ -296,7 +299,7 @@ describe('PipelineEngine', () => {
             'stops if the first persisted message has externalId %p',
             async (externalId) => {
                 const h = createHarness();
-                h.repositories.messages.persistIOMessages.mockResolvedValue([
+                h.repositories.messages.persist.mockResolvedValue([
                     { ...createLoggedMessage(), externalId } as unknown as LoggedIOMessage,
                     createLoggedMessage({ id: 2 }),
                 ]);
@@ -320,7 +323,7 @@ describe('PipelineEngine', () => {
         test('uses the first eligible persisted message to look up the story', async () => {
             const h = createHarness();
             const externalId = createId('persisted-external');
-            h.repositories.messages.persistIOMessages.mockResolvedValue([
+            h.repositories.messages.persist.mockResolvedValue([
                 createLoggedMessage({ isHandled: true }),
                 createLoggedMessage({ id: 2, externalId }),
                 createLoggedMessage({ id: 3 }),
@@ -412,9 +415,7 @@ describe('PipelineEngine', () => {
                     createLoggedMessage({ id: 11, type: 'outbound' }),
                 ];
                 h.send.mockResolvedValue([firstReply, secondReply]);
-                h.transactionRepositories.messages.persistIOMessages.mockResolvedValue(
-                    loggedReplies,
-                );
+                h.transactionRepositories.messages.persist.mockResolvedValue(loggedReplies);
 
                 await h.engine.handle(h.input);
 
@@ -427,15 +428,13 @@ describe('PipelineEngine', () => {
                 expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
                 expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledWith(
                     [...h.incoming, ...loggedReplies],
-                    updatedStory,
+                    { storyId: updatedStory.id },
                 );
-                expect(h.transactionRepositories.messages.persistIOMessages).toHaveBeenCalledTimes(
-                    1,
-                );
-                expect(h.transactionRepositories.messages.persistIOMessages).toHaveBeenCalledWith(
-                    [firstReply, secondReply],
-                    updatedStory,
-                );
+                expect(h.transactionRepositories.messages.persist).toHaveBeenCalledTimes(1);
+                expect(h.transactionRepositories.messages.persist).toHaveBeenCalledWith([
+                    firstReply,
+                    secondReply,
+                ]);
                 expect(h.send).toHaveBeenCalledTimes(1);
                 expect(h.send).toHaveBeenCalledWith([firstReply, secondReply]);
                 expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
@@ -460,13 +459,10 @@ describe('PipelineEngine', () => {
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledWith(
                 h.incoming,
-                h.story,
+                { storyId: h.story.id },
             );
-            expect(h.transactionRepositories.messages.persistIOMessages).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.persistIOMessages).toHaveBeenCalledWith(
-                [],
-                h.story,
-            );
+            expect(h.transactionRepositories.messages.persist).toHaveBeenCalledTimes(1);
+            expect(h.transactionRepositories.messages.persist).toHaveBeenCalledWith([]);
             expect(h.send).toHaveBeenCalledTimes(1);
             expect(h.send).toHaveBeenCalledWith([]);
             expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
@@ -497,22 +493,20 @@ describe('PipelineEngine', () => {
                           },
                       ];
                 const loggedMessages = sentMessages.map((message) =>
-                    createLoggedMessage({ ...message, id: 10, storyId: h.story.id }),
+                    createLoggedMessage({ ...message, id: 10, storyId: null }),
                 );
                 h.send.mockResolvedValue(sentMessages);
-                h.transactionRepositories.messages.persistIOMessages.mockResolvedValue(
-                    loggedMessages,
-                );
+                h.transactionRepositories.messages.persist.mockResolvedValue(loggedMessages);
 
                 await h.engine.handle(h.input);
 
                 expect(h.send).toHaveBeenCalledWith(replies);
-                expect(h.repositories.messages.persistIOMessages.mock.calls).toEqual([[[h.input]]]);
-                expect(h.transactionRepositories.messages.persistIOMessages.mock.calls).toEqual([
-                    [sentMessages, h.story],
+                expect(h.repositories.messages.persist.mock.calls).toEqual([[[h.input]]]);
+                expect(h.transactionRepositories.messages.persist.mock.calls).toEqual([
+                    [sentMessages],
                 ]);
                 expect(h.transactionRepositories.messages.markAllHandled.mock.calls).toEqual([
-                    [[...h.incoming, ...loggedMessages], h.story],
+                    [[...h.incoming, ...loggedMessages], { storyId: h.story.id }],
                 ]);
                 expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
             },
@@ -533,7 +527,7 @@ describe('PipelineEngine', () => {
                 sendStarted.resolve(undefined);
                 return sent.promise;
             });
-            h.transactionRepositories.messages.persistIOMessages.mockImplementationOnce(() => {
+            h.transactionRepositories.messages.persist.mockImplementationOnce(() => {
                 persistenceStarted.resolve(undefined);
                 return persisted.promise;
             });
@@ -569,7 +563,7 @@ describe('PipelineEngine', () => {
             const calls = [
                 h.send,
                 h.transactionRepositories.stories.save,
-                h.transactionRepositories.messages.persistIOMessages,
+                h.transactionRepositories.messages.persist,
                 h.transactionRepositories.messages.markAllHandled,
             ];
             const order = calls.map((mock) => mock.mock.invocationCallOrder[0] ?? 0);
@@ -600,7 +594,7 @@ describe('PipelineEngine', () => {
                     if (stage === 'lookup') {
                         h.getRepository.mockRejectedValueOnce(error);
                     } else {
-                        h.repositories.messages.persistIOMessages.mockRejectedValueOnce(error);
+                        h.repositories.messages.persist.mockRejectedValueOnce(error);
                     }
 
                     await expect(h.engine.handle(h.input)).rejects.toBe(error);
@@ -719,9 +713,7 @@ describe('PipelineEngine', () => {
                         );
                         break;
                     case 'persist outgoing':
-                        h.transactionRepositories.messages.persistIOMessages.mockRejectedValueOnce(
-                            error,
-                        );
+                        h.transactionRepositories.messages.persist.mockRejectedValueOnce(error);
                         break;
                 }
 
@@ -754,9 +746,9 @@ describe('PipelineEngine', () => {
                 expect(h.send).toHaveBeenCalledTimes(1);
                 expect(h.runInTransaction).not.toHaveBeenCalled();
                 expect(h.transactionRepositories.stories.save).not.toHaveBeenCalled();
-                expect(h.transactionRepositories.messages.persistIOMessages).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.messages.persist).not.toHaveBeenCalled();
                 expect(h.transactionRepositories.messages.markAllHandled).not.toHaveBeenCalled();
-                expect(h.repositories.messages.persistIOMessages).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.persist).toHaveBeenCalledTimes(1);
                 expect(h.logger.getEntries().filter((entry) => entry.level === 'error')).toEqual([
                     {
                         level: 'error',

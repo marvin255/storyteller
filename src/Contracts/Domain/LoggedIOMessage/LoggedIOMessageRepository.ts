@@ -1,18 +1,26 @@
 import type { IOMessage } from '../../IOChannel/IOMessage.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
-import type { Story } from '../Story/Story.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
 /** Provides access to logged inbound and outbound messages. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts multiple I/O messages if they are not already logged.
+     * Inserts one or more I/O messages if they are not already logged.
      * Returns the logged messages for the inserted rows and already logged messages.
      */
-    persistIOMessages(messages: IOMessage[], story?: Story | number): Promise<LoggedIOMessage[]>;
+    persist(messages: IOMessage | IOMessage[]): Promise<LoggedIOMessage[]>;
 
-    /** Mark the selected logs handled and link them to the supplied story. */
-    markAllHandled(ids: number[] | LoggedIOMessage[], story: Story | number): Promise<void>;
+    /** Mark the selected logs handled, updating only supplied fields and preserving omitted fields. */
+    markAllHandled(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
+    ): Promise<void>;
+
+    /** Mark one log handled, updating only supplied fields and preserving omitted fields. */
+    markHandled(
+        message: LoggedIOMessage,
+        updates?: Partial<Pick<LoggedIOMessage, 'messageId' | 'userId' | 'storyId'>>,
+    ): Promise<void>;
 }
 
 /** A unique token used to retrieve the message repository from the EntityManager. */

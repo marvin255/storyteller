@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from '@jest/globals';
 
+import type { LoggedIOMessage } from '../../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import type { Story } from '../../../../../src/Contracts/Domain/Story/Story.js';
 import type { IOMessage } from '../../../../../src/Contracts/IOChannel/IOMessage.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
@@ -43,7 +44,24 @@ describe('KyselyLoggedIOMessageRepository', () => {
         }
     });
 
-    describe('persistIOMessages', () => {
+    describe('persist', () => {
+        test.each([inboundMessage, outboundMessage])(
+            'persists a single $type message and returns it in an array',
+            async (message) => {
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                const logged = await repository.persist(message);
+
+                expect(logged).toEqual([
+                    { ...message, id: expect.any(Number), storyId: null, isHandled: false },
+                ]);
+                await expect(repository.persist(message)).resolves.toEqual(logged);
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { externalId: message.externalId }),
+                ).resolves.toEqual(logged);
+            },
+        );
+
         test('returns an empty list and leaves stored messages unchanged for an empty batch', async () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
@@ -52,7 +70,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await expect(repository.persistIOMessages([])).resolves.toEqual([]);
+            await expect(repository.persist([])).resolves.toEqual([]);
 
             await expect(
                 selectFromDb(LOGGED_IO_MESSAGE_TABLE, { externalId: externalIds.matching }),
@@ -104,7 +122,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             async ({ messages }) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persistIOMessages(messages);
+                const logged = await repository.persist(messages);
 
                 expect(logged).toHaveLength(messages.length);
                 expect(logged).toEqual(
@@ -125,7 +143,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 expect(stored).toHaveLength(logged.length);
                 expect(stored).toEqual(expect.arrayContaining(logged));
 
-                const repeated = await repository.persistIOMessages(messages);
+                const repeated = await repository.persist(messages);
 
                 expect(repeated).toEqual(logged);
                 const afterRepeat = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
@@ -136,59 +154,29 @@ describe('KyselyLoggedIOMessageRepository', () => {
             },
         );
 
-        test.each([
-            {
-                messages: [
-                    inboundMessage,
-                    { ...inboundMessage, messageId: createId('second-message') },
-                ],
-                context: 'id',
-            },
-            {
-                messages: [
-                    inboundMessage,
-                    { ...inboundMessage, messageId: createId('second-message') },
-                ],
-                context: 'story',
-            },
-            {
-                messages: [
-                    outboundMessage,
-                    { ...outboundMessage, messageId: createId('second-message') },
-                ],
-                context: 'id',
-            },
-            {
-                messages: [
-                    outboundMessage,
-                    { ...outboundMessage, messageId: createId('second-message') },
-                ],
-                context: 'story',
-            },
-        ])(
-            'links new $messages.0.type messages to the supplied $context and leaves them unhandled',
-            async ({ messages, context }) => {
-                const row = await createInDb(STORY_TABLE, {
+        test.each([inboundMessage, outboundMessage])(
+            'leaves new $type messages unlinked even when an active story exists',
+            async (message) => {
+                await createInDb(STORY_TABLE, {
                     externalId: externalIds.matching,
                     status: 'new',
                 });
-                const story: Story = { ...row, externalId: externalIds.matching };
+                const messages = [message, { ...message, messageId: createId('second-message') }];
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persistIOMessages(
-                    messages,
-                    context === 'story' ? story : story.id,
-                );
+                const logged = await repository.persist(messages);
 
                 const expected = messages.map((item) => ({
                     ...item,
                     id: expect.any(Number),
-                    storyId: story.id,
+                    storyId: null,
                     isHandled: false,
                 }));
                 expect(logged).toHaveLength(expected.length);
                 expect(logged).toEqual(expect.arrayContaining(expected));
-                const stored = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, { storyId: story.id });
+                const stored = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
+                    externalId: externalIds.matching,
+                });
                 expect(stored).toHaveLength(expected.length);
                 expect(stored).toEqual(expect.arrayContaining(expected));
             },
@@ -206,24 +194,17 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     storyId: story.id,
                     isHandled: true,
                 });
-                const otherStory = await createInDb(STORY_TABLE, {
-                    externalId: externalIds.other,
-                    status: 'new',
-                });
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
                 await expect(
-                    repository.persistIOMessages(
-                        [
-                            {
-                                ...inboundMessage,
-                                userId: createId('changed-user'),
-                                content: 'Changed incoming content.',
-                                createdAt: new Date('2026-02-01T00:00:00Z'),
-                            },
-                        ],
-                        otherStory.id,
-                    ),
+                    repository.persist([
+                        {
+                            ...inboundMessage,
+                            userId: createId('changed-user'),
+                            content: 'Changed incoming content.',
+                            createdAt: new Date('2026-02-01T00:00:00Z'),
+                        },
+                    ]),
                 ).resolves.toEqual([stored]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
@@ -252,7 +233,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const newMessage = { ...inboundMessage, messageId: createId('new-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistIOMessages([newMessage, inboundMessage]);
+            const logged = await repository.persist([newMessage, inboundMessage]);
 
             const expected = {
                 ...newMessage,
@@ -307,7 +288,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const inputOrder = messages.slice();
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistIOMessages(messages);
+            const logged = await repository.persist(messages);
 
             expect(logged).toEqual([
                 earliest,
@@ -353,7 +334,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistIOMessages([secondMessage, inboundMessage]);
+            const logged = await repository.persist([secondMessage, inboundMessage]);
 
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([first, second]));
@@ -378,7 +359,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const message = { ...inboundMessage, externalId: externalIds.other };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistIOMessages([message]);
+            const logged = await repository.persist([message]);
 
             expect(logged).toEqual([
                 { ...message, id: expect.any(Number), storyId: null, isHandled: false },
@@ -420,7 +401,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             async ({ messages }) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                const logged = await repository.persistIOMessages(messages);
+                const logged = await repository.persist(messages);
 
                 expect(logged).toEqual([
                     { ...messages[0], id: expect.any(Number), storyId: null, isHandled: false },
@@ -439,9 +420,9 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await expect(
-                repository.persistIOMessages([inboundMessage, inboundMessage]),
-            ).resolves.toEqual([stored]);
+            await expect(repository.persist([inboundMessage, inboundMessage])).resolves.toEqual([
+                stored,
+            ]);
             await expect(
                 selectFromDb(LOGGED_IO_MESSAGE_TABLE, { externalId: externalIds.matching }),
             ).resolves.toEqual([stored]);
@@ -461,7 +442,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const newMessage = { ...inboundMessage, messageId: createId('part-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistIOMessages([existingMessage, newMessage]);
+            const logged = await repository.persist([existingMessage, newMessage]);
 
             const expected = {
                 ...newMessage,
@@ -484,15 +465,230 @@ describe('KyselyLoggedIOMessageRepository', () => {
         });
     });
 
-    describe('markAllHandled', () => {
+    describe('markHandled', () => {
         test.each([
-            { messages: 'ids', context: 'id' },
-            { messages: 'ids', context: 'story' },
-            { messages: 'logs', context: 'id' },
-            { messages: 'logs', context: 'story' },
-        ])(
-            'marks selected $messages handled using a $context context',
-            async ({ messages, context }) => {
+            'none',
+            'messageId',
+            'userId',
+            'storyId',
+            'messageId and userId',
+            'messageId and storyId',
+            'userId and storyId',
+            'all',
+            'clear story',
+        ] as const)(
+            'applies the supplied updates (%s) and preserves omitted fields',
+            async (fields) => {
+                const originalStory = await createInDb(STORY_TABLE, {
+                    externalId: externalIds.matching,
+                    status: 'closed',
+                });
+                const newStory = await createInDb(STORY_TABLE, {
+                    externalId: externalIds.matching,
+                    status: 'new',
+                });
+                const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: originalStory.id,
+                    isHandled: false,
+                });
+                const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    messageId: createId('unrelated-message'),
+                    storyId: originalStory.id,
+                    isHandled: false,
+                });
+                const updatesByFields: Record<
+                    typeof fields,
+                    Partial<Pick<LoggedIOMessage, 'messageId' | 'userId' | 'storyId'>>
+                > = {
+                    none: {},
+                    messageId: { messageId: createId('updated-message') },
+                    userId: { userId: createId('updated-user') },
+                    storyId: { storyId: newStory.id },
+                    'messageId and userId': {
+                        messageId: createId('updated-message'),
+                        userId: createId('updated-user'),
+                    },
+                    'messageId and storyId': {
+                        messageId: createId('updated-message'),
+                        storyId: newStory.id,
+                    },
+                    'userId and storyId': {
+                        userId: createId('updated-user'),
+                        storyId: newStory.id,
+                    },
+                    all: {
+                        messageId: createId('updated-message'),
+                        userId: createId('updated-user'),
+                        storyId: newStory.id,
+                    },
+                    'clear story': { storyId: null },
+                };
+                const updates = updatesByFields[fields];
+                const logged: LoggedIOMessage = { ...stored, ...inboundMessage };
+                const original = { ...logged };
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                await repository.markHandled(logged, updates);
+
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
+                ).resolves.toEqual([{ ...stored, ...updates, isHandled: true }]);
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
+                ).resolves.toEqual([unrelated]);
+                expect(logged).toEqual(original);
+            },
+        );
+
+        test('only marks a message handled when updates are omitted', async () => {
+            const story = await createInDb(STORY_TABLE, {
+                externalId: externalIds.matching,
+                status: 'new',
+            });
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: story.id,
+                isHandled: false,
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await repository.markHandled({ ...stored, ...inboundMessage });
+
+            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id })).resolves.toEqual(
+                [{ ...stored, isHandled: true }],
+            );
+        });
+
+        test('leaves other messages unchanged when the requested log no longer exists', async () => {
+            const row = await createInDb(STORY_TABLE, {
+                externalId: externalIds.matching,
+                status: 'new',
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+            const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: null,
+                isHandled: false,
+            });
+            const removed = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                messageId: createId('removed-message'),
+                storyId: null,
+                isHandled: false,
+            });
+            await deleteFromDb(LOGGED_IO_MESSAGE_TABLE, { id: removed.id });
+
+            await expect(
+                repository.markHandled(
+                    {
+                        ...removed,
+                        messageId: createId(removed.messageId),
+                        externalId: inboundMessage.externalId,
+                        userId: inboundMessage.userId,
+                    },
+                    { storyId: row.id },
+                ),
+            ).resolves.toBeUndefined();
+
+            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: logged.id })).resolves.toEqual(
+                [logged],
+            );
+        });
+
+        test('rejects marking messages handled without an existing story', async () => {
+            const row = await createInDb(STORY_TABLE, {
+                externalId: externalIds.matching,
+                status: 'new',
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+            const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: null,
+                isHandled: false,
+            });
+            await deleteFromDb(STORY_TABLE, { id: row.id });
+
+            await expect(
+                repository.markHandled({ ...logged, ...inboundMessage }, { storyId: row.id }),
+            ).rejects.toMatchObject({
+                code: '23503',
+            });
+        });
+    });
+
+    describe('markAllHandled', () => {
+        test.each(['omitted', 'none', 'userId', 'storyId', 'all', 'clear story'] as const)(
+            'applies bulk updates (%s) while preserving message IDs and omitted fields',
+            async (fields) => {
+                const originalStory = await createInDb(STORY_TABLE, {
+                    externalId: externalIds.matching,
+                    status: 'closed',
+                });
+                const newStory = await createInDb(STORY_TABLE, {
+                    externalId: externalIds.matching,
+                    status: 'new',
+                });
+                const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: originalStory.id,
+                    isHandled: false,
+                });
+                const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...outboundMessage,
+                    messageId: createId('second-message'),
+                    storyId: originalStory.id,
+                    isHandled: false,
+                });
+                const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    messageId: createId('unrelated-message'),
+                    storyId: originalStory.id,
+                    isHandled: false,
+                });
+                const updatesByFields: Record<
+                    typeof fields,
+                    Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>
+                > = {
+                    omitted: {},
+                    none: {},
+                    userId: { userId: createId('updated-user') },
+                    storyId: { storyId: newStory.id },
+                    all: { userId: createId('updated-user'), storyId: newStory.id },
+                    'clear story': { storyId: null },
+                };
+                const updates = updatesByFields[fields];
+                const messages = [first, second].map((message) => ({
+                    ...message,
+                    messageId: createId(message.messageId),
+                    externalId: createId(message.externalId),
+                    userId: createId(message.userId),
+                }));
+                const original = messages.map((message) => ({ ...message }));
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                if (fields === 'omitted') {
+                    await repository.markAllHandled(messages);
+                } else {
+                    await repository.markAllHandled(messages, updates);
+                }
+
+                for (const stored of [first, second]) {
+                    await expect(
+                        selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
+                    ).resolves.toEqual([{ ...stored, ...updates, isHandled: true }]);
+                }
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
+                ).resolves.toEqual([unrelated]);
+                expect(messages).toEqual(original);
+            },
+        );
+
+        test.each(['single', 'array'])(
+            'marks selected messages handled using a %s input',
+            async (input) => {
                 const db = database();
                 const row = await createInDb(STORY_TABLE, {
                     externalId: externalIds.matching,
@@ -523,18 +719,22 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     externalId: createId(message.externalId),
                     userId: createId(message.userId),
                 }));
-                const ids = messages === 'logs' ? logs : [inbound.id, outbound.id];
-                const storyContext = context === 'story' ? story : story.id;
+                const messages = input === 'single' ? { ...inbound, ...inboundMessage } : logs;
+                const updates = { storyId: story.id };
 
-                await repository.markAllHandled(ids, storyContext);
-                await repository.markAllHandled(ids, storyContext);
+                await repository.markAllHandled(messages, updates);
+                await repository.markAllHandled(messages, updates);
 
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: inbound.id }),
                 ).resolves.toEqual([{ ...inbound, storyId: story.id, isHandled: true }]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: outbound.id }),
-                ).resolves.toEqual([{ ...outbound, storyId: story.id, isHandled: true }]);
+                ).resolves.toEqual([
+                    input === 'single'
+                        ? outbound
+                        : { ...outbound, storyId: story.id, isHandled: true },
+                ]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
                 ).resolves.toEqual([unrelated]);
@@ -553,55 +753,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 isHandled: false,
             });
 
-            await expect(repository.markAllHandled([], row.id)).resolves.toBeUndefined();
+            await expect(
+                repository.markAllHandled([], { storyId: row.id }),
+            ).resolves.toBeUndefined();
 
             await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: logged.id })).resolves.toEqual(
                 [logged],
             );
-        });
-
-        test('leaves other messages unchanged when the requested log no longer exists', async () => {
-            const row = await createInDb(STORY_TABLE, {
-                externalId: externalIds.matching,
-                status: 'new',
-            });
-            const repository = new KyselyLoggedIOMessageRepository(database());
-            const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                storyId: null,
-                isHandled: false,
-            });
-            const removed = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                messageId: createId('removed-message'),
-                storyId: null,
-                isHandled: false,
-            });
-            await deleteFromDb(LOGGED_IO_MESSAGE_TABLE, { id: removed.id });
-
-            await expect(repository.markAllHandled([removed.id], row.id)).resolves.toBeUndefined();
-
-            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: logged.id })).resolves.toEqual(
-                [logged],
-            );
-        });
-
-        test('rejects marking messages handled without an existing story', async () => {
-            const row = await createInDb(STORY_TABLE, {
-                externalId: externalIds.matching,
-                status: 'new',
-            });
-            const repository = new KyselyLoggedIOMessageRepository(database());
-            const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                storyId: null,
-                isHandled: false,
-            });
-            await deleteFromDb(STORY_TABLE, { id: row.id });
-
-            await expect(repository.markAllHandled([logged.id], row.id)).rejects.toMatchObject({
-                code: '23503',
-            });
         });
     });
 });
