@@ -6,15 +6,15 @@ import { createId } from '../../../src/Contracts/Shared/Id.js';
 import { sanitizeMessageArray } from '../../../src/Engine/sanitizeMessageArray.js';
 
 const createMessage = (
-    messageId: string,
+    messageContextId: string,
     createdAt: string,
     contextId = 'session-one',
 ): IOMessage => ({
     type: 'inbound',
-    messageId: createId(messageId),
+    messageContextId: createId(messageContextId),
     contextId: createId(contextId),
     userId: createId('user-one'),
-    content: `Message ${messageId}`,
+    content: `Message ${messageContextId}`,
     createdAt: new Date(createdAt),
 });
 
@@ -49,7 +49,7 @@ describe('sanitizeMessageArray', () => {
         expect(input).toEqual([third, first, second]);
     });
 
-    test('keeps the first message for each contextId and messageId pair and warns about duplicates', () => {
+    test('keeps the first message for each contextId and messageContextId pair and warns about duplicates', () => {
         const original = createMessage('same', '2026-01-03T00:00:00.000Z');
         const duplicate = {
             ...createMessage('same', '2026-01-01T00:00:00.000Z'),
@@ -64,7 +64,7 @@ describe('sanitizeMessageArray', () => {
             original,
         ]);
         expect(warn.mock.calls).toEqual([
-            ['Duplicate message detected', { messageId: original.messageId }],
+            ['Duplicate message detected', { messageContextId: original.messageContextId }],
         ]);
     });
 
@@ -110,14 +110,16 @@ describe('sanitizeMessageArray', () => {
             [
                 'Message has a different contextId',
                 {
-                    message: expect.objectContaining({ messageId: other.messageId }),
+                    message: expect.objectContaining({ messageContextId: other.messageContextId }),
                     expectedContextId: first.contextId,
                 },
             ],
             [
                 'Message has a different contextId',
                 {
-                    message: expect.objectContaining({ messageId: another.messageId }),
+                    message: expect.objectContaining({
+                        messageContextId: another.messageContextId,
+                    }),
                     expectedContextId: first.contextId,
                 },
             ],
@@ -146,7 +148,7 @@ describe('sanitizeMessageArray', () => {
         },
     );
 
-    test('does not treat the same messageId under different context IDs as a duplicate', () => {
+    test('does not treat the same messageContextId under different context IDs as a duplicate', () => {
         const first = createMessage('first', '2026-01-01T00:00:00.000Z');
         const other = createMessage('same', '2026-01-02T00:00:00.000Z', 'session-two');
         const matching = createMessage('same', '2026-01-03T00:00:00.000Z');
@@ -176,11 +178,11 @@ describe('sanitizeMessageArray', () => {
             matching,
         ]);
         expect(warn.mock.calls).toEqual([
-            ['Duplicate message detected', { messageId: duplicate.messageId }],
+            ['Duplicate message detected', { messageContextId: duplicate.messageContextId }],
             [
                 'Message has a different contextId',
                 {
-                    message: expect.objectContaining({ messageId: other.messageId }),
+                    message: expect.objectContaining({ messageContextId: other.messageContextId }),
                     expectedContextId: first.contextId,
                 },
             ],

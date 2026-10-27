@@ -16,7 +16,7 @@ export class LLMEngine implements Engine {
     private createOutboundMessage(message: IOMessage): IOMessage {
         return {
             type: 'outbound',
-            messageId: createRandomId(),
+            messageContextId: createRandomId(),
             contextId: message.contextId,
             userId: message.userId,
             content: `LLM response placeholder: ${message.content}`,

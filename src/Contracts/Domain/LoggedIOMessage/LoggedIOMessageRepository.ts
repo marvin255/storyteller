@@ -19,7 +19,7 @@ export interface LoggedIOMessageRepository {
     /** Mark one log handled, updating only supplied fields and preserving omitted fields. */
     markHandled(
         message: LoggedIOMessage,
-        updates?: Partial<Pick<LoggedIOMessage, 'messageId' | 'userId' | 'storyId'>>,
+        updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
     ): Promise<void>;
 }
 

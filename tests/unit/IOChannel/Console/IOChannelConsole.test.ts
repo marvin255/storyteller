@@ -69,7 +69,7 @@ describe('IOChannelConsole', () => {
         consoleChannel.attachEngine(engine);
         await consoleChannel.send({
             type: 'outbound',
-            messageId: createId('message'),
+            messageContextId: createId('message'),
             contextId: createId('reply-session'),
             userId,
             content: 'Default channel response.',
@@ -94,12 +94,12 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledTimes(1);
         const message = getHandledMessage(engine);
-        expect(message.messageId).toMatch(
+        expect(message.messageContextId).toMatch(
             /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
         );
         expect(message).toEqual({
             type: 'inbound',
-            messageId: message.messageId,
+            messageContextId: message.messageContextId,
             contextId,
             userId,
             content: 'create a quiet forest scene',
@@ -248,7 +248,7 @@ describe('IOChannelConsole', () => {
 
         const message: IOMessage = {
             type: 'outbound',
-            messageId: createId('message'),
+            messageContextId: createId('message'),
             contextId: createId('reply-session'),
             userId,
             content: 'A lantern flickers.',
@@ -274,7 +274,7 @@ describe('IOChannelConsole', () => {
         const messages: IOMessage[] = [
             {
                 type: 'outbound',
-                messageId: createId('first'),
+                messageContextId: createId('first'),
                 contextId: createId('reply-session'),
                 userId,
                 content: 'First line.',
@@ -282,7 +282,7 @@ describe('IOChannelConsole', () => {
             },
             {
                 type: 'outbound',
-                messageId: createId('second'),
+                messageContextId: createId('second'),
                 contextId: createId('reply-session'),
                 userId,
                 content: 'Second line.',

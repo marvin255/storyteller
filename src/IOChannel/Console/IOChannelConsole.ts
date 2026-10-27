@@ -88,7 +88,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
     private createInboundMessage(message: string): IOMessage {
         return {
             type: 'inbound',
-            messageId: createRandomId(),
+            messageContextId: createRandomId(),
             contextId: this.contextId,
             userId: this.userId,
             content: message,

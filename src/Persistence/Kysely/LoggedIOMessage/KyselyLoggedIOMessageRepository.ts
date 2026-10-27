@@ -11,10 +11,10 @@ import {
     type NewKyselyLoggedIOMessage,
 } from './KyselyLoggedIOMessage.js';
 
-/** Converts a stored row while preserving the original message ID. */
+/** Converts a stored row while preserving the original message context ID. */
 const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage => ({
     id: message.id,
-    messageId: createId(message.messageId),
+    messageContextId: createId(message.messageContextId),
     contextId: createId(message.contextId),
     userId: createId(message.userId),
     content: message.content,
@@ -45,7 +45,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         });
 
         const newMessages: NewKyselyLoggedIOMessage[] = deduplicatedMessages.map((message) => ({
-            messageId: message.messageId,
+            messageContextId: message.messageContextId,
             contextId: message.contextId,
             userId: message.userId,
             content: message.content,
@@ -58,7 +58,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         await this.db
             .insertInto(LOGGED_IO_MESSAGE_TABLE)
             .values(newMessages)
-            .onConflict((oc) => oc.columns(['contextId', 'messageId']).doNothing())
+            .onConflict((oc) => oc.columns(['contextId', 'messageContextId']).doNothing())
             .execute();
 
         const rows = await this.db
@@ -66,9 +66,12 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .selectAll()
             .where((eb) => {
                 const ors: Expression<SqlBool>[] = [];
-                deduplicatedMessages.forEach(({ contextId, messageId }) => {
+                deduplicatedMessages.forEach(({ contextId, messageContextId }) => {
                     ors.push(
-                        eb.and([eb('contextId', '=', contextId), eb('messageId', '=', messageId)]),
+                        eb.and([
+                            eb('contextId', '=', contextId),
+                            eb('messageContextId', '=', messageContextId),
+                        ]),
                     );
                 });
                 return eb.or(ors);
@@ -101,7 +104,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
 
     async markHandled(
         message: LoggedIOMessage,
-        updates: Partial<Pick<LoggedIOMessage, 'messageId' | 'userId' | 'storyId'>> = {},
+        updates: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>> = {},
     ): Promise<void> {
         await this.db
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
@@ -113,7 +116,10 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .execute();
     }
 
-    private createMessageKey({ contextId, messageId }: IOMessage | KyselyLoggedIOMessage): string {
-        return JSON.stringify([contextId, messageId]);
+    private createMessageKey({
+        contextId,
+        messageContextId,
+    }: IOMessage | KyselyLoggedIOMessage): string {
+        return JSON.stringify([contextId, messageContextId]);
     }
 }

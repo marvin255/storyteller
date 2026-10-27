@@ -24,7 +24,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
     };
     const outboundMessage: IOMessage = {
         type: 'outbound',
-        messageId: createId('message-123'),
+        messageContextId: createId('message-123'),
         contextId: contextIds.matching,
         userId: createId('user-456'),
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
@@ -84,7 +84,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     inboundMessage,
                     {
                         ...inboundMessage,
-                        messageId: createId('second-message'),
+                        messageContextId: createId('second-message'),
                         userId: createId('second-user'),
                         content: 'Another incoming message.',
                         createdAt: new Date('2025-12-31T23:59:59.678Z'),
@@ -97,7 +97,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     outboundMessage,
                     {
                         ...outboundMessage,
-                        messageId: createId('second-message'),
+                        messageContextId: createId('second-message'),
                         userId: createId('second-user'),
                         content: 'Another outgoing message.',
                         createdAt: new Date('2025-12-31T23:59:59.678Z'),
@@ -110,7 +110,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     inboundMessage,
                     {
                         ...outboundMessage,
-                        messageId: createId('second-message'),
+                        messageContextId: createId('second-message'),
                         userId: createId('second-user'),
                         content: 'An outgoing message in a mixed batch.',
                         createdAt: new Date('2025-12-31T23:59:59.678Z'),
@@ -161,7 +161,10 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     contextId: contextIds.matching,
                     status: 'new',
                 });
-                const messages = [message, { ...message, messageId: createId('second-message') }];
+                const messages = [
+                    message,
+                    { ...message, messageContextId: createId('second-message') },
+                ];
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
                 const logged = await repository.persist(messages);
@@ -220,7 +223,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
-                messageId: createId('unrequested-message'),
+                messageContextId: createId('unrequested-message'),
                 storyId: null,
                 isHandled: false,
             });
@@ -230,7 +233,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 storyId: null,
                 isHandled: false,
             });
-            const newMessage = { ...inboundMessage, messageId: createId('new-message') };
+            const newMessage = { ...inboundMessage, messageContextId: createId('new-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
             const logged = await repository.persist([newMessage, inboundMessage]);
@@ -256,7 +259,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         test('sorts existing and newly inserted messages together using their stored creation times', async () => {
             const laterMessage = {
                 ...inboundMessage,
-                messageId: createId('stored-later'),
+                messageContextId: createId('stored-later'),
                 createdAt: new Date('2026-01-03T00:00:00Z'),
             };
             const later = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
@@ -271,12 +274,12 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const middleMessage = {
                 ...inboundMessage,
-                messageId: createId('new-middle'),
+                messageContextId: createId('new-middle'),
                 createdAt: new Date('2026-01-02T00:00:00Z'),
             };
             const latestMessage = {
                 ...inboundMessage,
-                messageId: createId('new-latest'),
+                messageContextId: createId('new-latest'),
                 createdAt: new Date('2026-01-04T00:00:00Z'),
             };
             const messages = [
@@ -304,11 +307,11 @@ describe('KyselyLoggedIOMessageRepository', () => {
             expect(stored).toEqual(expect.arrayContaining(logged));
         });
 
-        test('matches complete context ID and message ID pairs across a batch', async () => {
+        test('matches complete context ID and message context ID pairs across a batch', async () => {
             const secondMessage = {
                 ...inboundMessage,
                 contextId: contextIds.other,
-                messageId: createId('second-message'),
+                messageContextId: createId('second-message'),
             };
             const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
@@ -322,13 +325,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const unrelatedFirst = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
-                messageId: secondMessage.messageId,
+                messageContextId: secondMessage.messageContextId,
                 storyId: null,
                 isHandled: false,
             });
             const unrelatedSecond = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...secondMessage,
-                messageId: inboundMessage.messageId,
+                messageContextId: inboundMessage.messageContextId,
                 storyId: null,
                 isHandled: false,
             });
@@ -352,7 +355,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             );
         });
 
-        test('allows an existing message ID to be logged under another context ID', async () => {
+        test('allows an existing message context ID to be logged under another context ID', async () => {
             const existing = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
@@ -434,14 +437,14 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const existingMessage = {
                 ...inboundMessage,
                 contextId: contextIds.overlapping,
-                messageId: createId('message'),
+                messageContextId: createId('message'),
             };
             const existing = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...existingMessage,
                 storyId: null,
                 isHandled: false,
             });
-            const newMessage = { ...inboundMessage, messageId: createId('part-message') };
+            const newMessage = { ...inboundMessage, messageContextId: createId('part-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
             const logged = await repository.persist([existingMessage, newMessage]);
@@ -470,11 +473,11 @@ describe('KyselyLoggedIOMessageRepository', () => {
     describe('markHandled', () => {
         test.each([
             'none',
-            'messageId',
+            'messageContextId',
             'userId',
             'storyId',
-            'messageId and userId',
-            'messageId and storyId',
+            'messageContextId and userId',
+            'messageContextId and storyId',
             'userId and storyId',
             'all',
             'clear story',
@@ -496,24 +499,24 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
-                    messageId: createId('unrelated-message'),
+                    messageContextId: createId('unrelated-message'),
                     storyId: originalStory.id,
                     isHandled: false,
                 });
                 const updatesByFields: Record<
                     typeof fields,
-                    Partial<Pick<LoggedIOMessage, 'messageId' | 'userId' | 'storyId'>>
+                    Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>
                 > = {
                     none: {},
-                    messageId: { messageId: createId('updated-message') },
+                    messageContextId: { messageContextId: createId('updated-message') },
                     userId: { userId: createId('updated-user') },
                     storyId: { storyId: newStory.id },
-                    'messageId and userId': {
-                        messageId: createId('updated-message'),
+                    'messageContextId and userId': {
+                        messageContextId: createId('updated-message'),
                         userId: createId('updated-user'),
                     },
-                    'messageId and storyId': {
-                        messageId: createId('updated-message'),
+                    'messageContextId and storyId': {
+                        messageContextId: createId('updated-message'),
                         storyId: newStory.id,
                     },
                     'userId and storyId': {
@@ -521,7 +524,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         storyId: newStory.id,
                     },
                     all: {
-                        messageId: createId('updated-message'),
+                        messageContextId: createId('updated-message'),
                         userId: createId('updated-user'),
                         storyId: newStory.id,
                     },
@@ -576,7 +579,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const removed = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
-                messageId: createId('removed-message'),
+                messageContextId: createId('removed-message'),
                 storyId: null,
                 isHandled: false,
             });
@@ -586,7 +589,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 repository.markHandled(
                     {
                         ...removed,
-                        messageId: createId(removed.messageId),
+                        messageContextId: createId(removed.messageContextId),
                         contextId: inboundMessage.contextId,
                         userId: inboundMessage.userId,
                     },
@@ -622,7 +625,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
 
     describe('markAllHandled', () => {
         test.each(['omitted', 'none', 'userId', 'storyId', 'all', 'clear story'] as const)(
-            'applies bulk updates (%s) while preserving message IDs and omitted fields',
+            'applies bulk updates (%s) while preserving message context IDs and omitted fields',
             async (fields) => {
                 const originalStory = await createInDb(STORY_TABLE, {
                     contextId: contextIds.matching,
@@ -639,13 +642,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 });
                 const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...outboundMessage,
-                    messageId: createId('second-message'),
+                    messageContextId: createId('second-message'),
                     storyId: originalStory.id,
                     isHandled: false,
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
-                    messageId: createId('unrelated-message'),
+                    messageContextId: createId('unrelated-message'),
                     storyId: originalStory.id,
                     isHandled: false,
                 });
@@ -663,7 +666,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const updates = updatesByFields[fields];
                 const messages = [first, second].map((message) => ({
                     ...message,
-                    messageId: createId(message.messageId),
+                    messageContextId: createId(message.messageContextId),
                     contextId: createId(message.contextId),
                     userId: createId(message.userId),
                 }));
@@ -705,19 +708,19 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 });
                 const outbound = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...outboundMessage,
-                    messageId: createId('outbound-message'),
+                    messageContextId: createId('outbound-message'),
                     storyId: null,
                     isHandled: true,
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
-                    messageId: createId('unrelated-message'),
+                    messageContextId: createId('unrelated-message'),
                     storyId: null,
                     isHandled: false,
                 });
                 const logs = [inbound, outbound].map((message) => ({
                     ...message,
-                    messageId: createId(message.messageId),
+                    messageContextId: createId(message.messageContextId),
                     contextId: createId(message.contextId),
                     userId: createId(message.userId),
                 }));

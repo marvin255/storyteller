@@ -23,7 +23,7 @@ const { PipelineEngine } = await import('../../../../src/Engine/Pipeline/Pipelin
 
 const createMessage = (name = 'one'): IOMessage => ({
     type: 'inbound',
-    messageId: createId(`message-${name}`),
+    messageContextId: createId(`message-${name}`),
     contextId: createId('context-one'),
     userId: createId('user-one'),
     content: `Input ${name}`,

@@ -12,13 +12,13 @@ const filterNullMessages = (messages: IOMessage[]): IOMessage[] => {
     return messages.filter((msg) => msg !== null && msg !== undefined);
 };
 
-/* Filter out duplicate messages based on their contextId and messageId pair */
+/* Filter out duplicate messages based on their contextId and messageContextId pair */
 const filterDuplicateMessages = (messages: IOMessage[], logger?: Logger): IOMessage[] => {
     const seen = new Set();
-    return messages.filter(({ contextId, messageId }) => {
-        const messageKey = JSON.stringify([contextId, messageId]);
+    return messages.filter(({ contextId, messageContextId }) => {
+        const messageKey = JSON.stringify([contextId, messageContextId]);
         if (seen.has(messageKey)) {
-            logger?.warn('Duplicate message detected', { messageId: messageId });
+            logger?.warn('Duplicate message detected', { messageContextId: messageContextId });
             return false;
         }
         seen.add(messageKey);
@@ -53,7 +53,7 @@ const sortMessagesByDate = (messages: IOMessage[]): IOMessage[] => {
 /**
  * Sanitize messages into a clean array of IOMessage values.
  * This function ensures that the input is an array, filters out null or undefined messages,
- * removes duplicate messages based on their contextId and messageId pair, and sorts the messages by their createdAt timestamp.
+ * removes duplicate messages based on their contextId and messageContextId pair, and sorts the messages by their createdAt timestamp.
  */
 export const sanitizeMessageArray = (
     message: IOMessage | IOMessage[],

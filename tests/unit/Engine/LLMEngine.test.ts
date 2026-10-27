@@ -5,12 +5,12 @@ import type { IOMessage } from '../../../src/Contracts/IOChannel/IOMessage.js';
 import { createId } from '../../../src/Contracts/Shared/Id.js';
 import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 
-const createMessage = (messageId: string): IOMessage => ({
+const createMessage = (messageContextId: string): IOMessage => ({
     type: 'inbound',
-    messageId: createId(messageId),
-    contextId: createId(`context-${messageId}`),
-    userId: createId(`user-${messageId}`),
-    content: `Input ${messageId}`,
+    messageContextId: createId(messageContextId),
+    contextId: createId(`context-${messageContextId}`),
+    userId: createId(`user-${messageContextId}`),
+    content: `Input ${messageContextId}`,
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 
@@ -27,7 +27,7 @@ describe('LLMEngine', () => {
         messages.forEach((message, index) => {
             expect(send).toHaveBeenNthCalledWith(index + 1, {
                 type: 'outbound',
-                messageId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+                messageContextId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
                 contextId: message.contextId,
                 userId: message.userId,
                 content: `LLM response placeholder: ${message.content}`,
