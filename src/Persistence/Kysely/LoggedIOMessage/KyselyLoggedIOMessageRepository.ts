@@ -12,7 +12,7 @@ import {
     type NewKyselyLoggedIOMessage,
 } from './KyselyLoggedIOMessage.js';
 
-/** Converts a stored row while preserving the original message context ID. */
+/** Converts a database row to a message log. */
 const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage => ({
     id: message.id,
     messageContextId: message.messageContextId === null ? null : createId(message.messageContextId),
@@ -25,7 +25,7 @@ const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage 
     type: message.type,
 });
 
-/** A Kysely-based implementation of the LoggedIOMessageRepository interface. */
+/** Stores and updates message logs using Kysely. */
 export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 

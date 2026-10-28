@@ -3,17 +3,17 @@ import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
-/** Provides access to logged inbound and outbound messages. */
+/** Stores inbound and outbound message logs. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts new inbound messages as unhandled and unlinked to a story.
-     * Returns new and existing messages ordered by creation time.
+     * Inserts missing inbound logs as unhandled, with no story.
+     * Returns new and existing logs in creation order.
      */
     persistInbound(messages: IOMessageInbound | IOMessageInbound[]): Promise<LoggedIOMessage[]>;
 
     /**
-     * Inserts every outbound message as a new, unhandled log.
-     * External message, user, and story IDs start as null.
+     * Creates a new, unhandled log for each outbound message, with no external message ID.
+     * User and story IDs default to null unless supplied.
      */
     persistOutbound(
         messages:
@@ -22,20 +22,20 @@ export interface LoggedIOMessageRepository {
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<LoggedIOMessage[]>;
 
-    /** Mark the selected logs handled, updating only supplied fields and preserving omitted fields. */
+    /** Marks selected logs handled; omitted fields stay unchanged. */
     markAllHandled(
         messages: LoggedIOMessage | LoggedIOMessage[],
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<void>;
 
-    /** Mark one log handled, updating only supplied fields and preserving omitted fields. */
+    /** Marks one log handled; omitted fields stay unchanged. */
     markHandled(
         message: LoggedIOMessage,
         updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
     ): Promise<void>;
 }
 
-/** A unique token used to retrieve the message repository from the EntityManager. */
+/** Token for retrieving this repository from the entity manager. */
 // eslint-disable-next-line no-redeclare
 export const LoggedIOMessageRepository = repositoryToken<LoggedIOMessageRepository>(
     'LoggedIOMessageRepository',
