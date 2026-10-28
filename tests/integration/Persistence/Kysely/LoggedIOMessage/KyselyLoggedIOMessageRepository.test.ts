@@ -82,6 +82,67 @@ describe('KyselyLoggedIOMessageRepository', () => {
             ).resolves.toEqual(logged);
         });
 
+        test.each(['single', 'batch'] as const)(
+            'applies optional IDs to every outbound log (%s)',
+            async (input) => {
+                const story = await createInDb(STORY_TABLE, {
+                    contextId: message.contextId,
+                    status: 'new',
+                });
+                const repository = new KyselyLoggedIOMessageRepository(database());
+                const messages =
+                    input === 'single'
+                        ? [message]
+                        : [message, { ...message, content: 'Second reply.' }];
+                const updatesByFields: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>[] = [
+                    {},
+                    { userId: createId('outbound-user') },
+                    { storyId: story.id },
+                    { userId: createId('outbound-user'), storyId: story.id },
+                    { userId: null, storyId: null },
+                ];
+
+                for (const updates of updatesByFields) {
+                    const logged = await repository.persistOutbound(
+                        input === 'single' ? message : messages,
+                        updates,
+                    );
+
+                    expect(logged).toEqual(
+                        messages.map((item) => ({
+                            ...item,
+                            id: expect.any(Number),
+                            createdAt: expect.any(Date),
+                            messageContextId: null,
+                            userId: null,
+                            storyId: null,
+                            type: 'outbound',
+                            isHandled: false,
+                            ...updates,
+                        })),
+                    );
+                    for (const item of logged) {
+                        await expect(
+                            selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: item.id }),
+                        ).resolves.toEqual([item]);
+                    }
+                }
+            },
+        );
+
+        test('rejects an outbound log linked to a missing story', async () => {
+            const story = await createInDb(STORY_TABLE, {
+                contextId: message.contextId,
+                status: 'new',
+            });
+            await deleteFromDb(STORY_TABLE, { id: story.id });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await expect(
+                repository.persistOutbound(message, { storyId: story.id }),
+            ).rejects.toMatchObject({ code: '23503' });
+        });
+
         test('inserts repeated messages as separate logs within a batch', async () => {
             const second = { ...message, content: 'Another outbound message.' };
             const repository = new KyselyLoggedIOMessageRepository(database());
@@ -161,6 +222,9 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const repository = new KyselyLoggedIOMessageRepository(database());
 
             await expect(repository.persistOutbound([])).resolves.toEqual([]);
+            await expect(
+                repository.persistOutbound([], { userId: createId('unused-user') }),
+            ).resolves.toEqual([]);
 
             await expect(
                 selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),

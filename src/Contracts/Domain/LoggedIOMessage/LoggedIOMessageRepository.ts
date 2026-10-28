@@ -19,6 +19,7 @@ export interface LoggedIOMessageRepository {
         messages:
             | Omit<IOMessageOutbound, 'messageLocalId'>
             | Omit<IOMessageOutbound, 'messageLocalId'>[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<LoggedIOMessage[]>;
 
     /** Mark the selected logs handled, updating only supplied fields and preserving omitted fields. */

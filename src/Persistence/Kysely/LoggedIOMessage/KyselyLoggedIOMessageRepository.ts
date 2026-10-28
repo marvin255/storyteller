@@ -89,6 +89,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         messages:
             | Omit<IOMessageOutbound, 'messageLocalId'>
             | Omit<IOMessageOutbound, 'messageLocalId'>[],
+        updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>> = {},
     ): Promise<LoggedIOMessage[]> {
         const messageList = Array.isArray(messages) ? messages : [messages];
         if (messageList.length === 0) {
@@ -106,6 +107,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
                 storyId: null,
                 type: 'outbound',
                 isHandled: false,
+                ...updates,
             }),
         );
 

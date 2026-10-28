@@ -1,23 +1,28 @@
-import type { LoggedIOMessage } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
+import {
+    convertToIOMessageOutbound,
+    type LoggedIOMessage,
+} from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { LoggedIOMessageRepository } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import { StoryRepository } from '../../Contracts/Domain/Story/StoryRepository.js';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
 import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.js';
 import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 import type { Logger } from '../../Contracts/Logger/Logger.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
 import { sanitizeMessageArray } from '../sanitizeMessageArray.js';
 import type { PipelineOperation } from './PipelineOperation.js';
-import type { PipelineOperationMessage } from './PipelineOperationMessage.js';
 import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
 type IncomingData = IOMessageInbound | IOMessageInbound[];
 
+type PipelineResultMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
+
 interface PipelineResult {
-    readonly newMessages: PipelineOperationMessage[];
-    readonly updatedStory: Story;
+    readonly newMessages: Readonly<PipelineResultMessage>[];
+    readonly updatedStory: Readonly<Story>;
 }
 
 /**
@@ -136,7 +141,7 @@ export class PipelineEngine implements Engine {
         messages: LoggedIOMessage[],
         logger: Logger,
     ): Promise<PipelineResult> {
-        const newMessages: PipelineOperationMessage[] = [];
+        const newMessages: PipelineResultMessage[] = [];
         let updatedStory = story;
         for (const operation of this.operations) {
             const result = await this.runPipelineOperation(
@@ -145,9 +150,12 @@ export class PipelineEngine implements Engine {
                 messages,
                 logger,
             );
-            if (result.newMessages) {
-                newMessages.push(...result.newMessages);
-            }
+            result.newMessages
+                ?.map((m) => ({
+                    contextId: story.contextId,
+                    content: m.content,
+                }))
+                .forEach((m) => newMessages.push(m));
             if (result.storyChanges) {
                 updatedStory = { ...updatedStory, ...result.storyChanges };
             }
@@ -201,49 +209,32 @@ export class PipelineEngine implements Engine {
         pipelineResult: PipelineResult,
         logger: Logger,
     ): Promise<void> {
-        let outboundMessages: LoggedIOMessage[];
-        let outboundMessageRepository: LoggedIOMessageRepository;
+        let newMessages: LoggedIOMessage[];
         try {
-            outboundMessages = await this.entityManager.runInTransaction(async (em) => {
-                const storyRepository = await em.getRepository(StoryRepository);
-                await storyRepository.save(pipelineResult.updatedStory);
-                const messageRepository = await em.getRepository(LoggedIOMessageRepository);
-                const outboundLoggedMessages = await messageRepository.persistOutbound(
-                    pipelineResult.newMessages,
-                );
-                await messageRepository.markAllHandled(
-                    [...incomingMessages, ...outboundLoggedMessages],
-                    { storyId: pipelineResult.updatedStory.id },
-                );
-                return outboundLoggedMessages;
+            newMessages = await this.entityManager.runInTransaction(async (em) => {
+                const storyId = pipelineResult.updatedStory.id;
+                const storyRepo = await em.getRepository(StoryRepository);
+                await storyRepo.save(pipelineResult.updatedStory);
+                const messageRepo = await em.getRepository(LoggedIOMessageRepository);
+                await messageRepo.markAllHandled(incomingMessages, { storyId });
+                const newMessages = await messageRepo.persistOutbound(pipelineResult.newMessages, {
+                    storyId,
+                });
+                return newMessages;
             });
-            if (outboundMessages.length === 0) {
-                return;
-            }
-            outboundMessageRepository =
-                await this.entityManager.getRepository(LoggedIOMessageRepository);
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
             throw error;
         }
 
-        for (const message of outboundMessages) {
-            let messageContextId: Id;
+        const messageRepo = await this.entityManager.getRepository(LoggedIOMessageRepository);
+        for (const message of newMessages) {
+            const outboundMessage = convertToIOMessageOutbound(message);
             try {
-                messageContextId = await this.messageSender.send({
-                    messageLocalId: createId(message.id),
-                    contextId: message.contextId,
-                    content: message.content,
-                });
+                const messageContextId = await this.messageSender.send(outboundMessage);
+                await messageRepo.markHandled(message, { messageContextId });
             } catch (error) {
-                logger.error('Pipeline message sending failed', error, { pipelineResult });
-                throw error;
-            }
-
-            try {
-                await outboundMessageRepository.markHandled(message, { messageContextId });
-            } catch (error) {
-                logger.error('Pipeline updates failed', error, { pipelineResult });
+                logger.error('Pipeline message sending failed', error, { outboundMessage });
                 throw error;
             }
         }
