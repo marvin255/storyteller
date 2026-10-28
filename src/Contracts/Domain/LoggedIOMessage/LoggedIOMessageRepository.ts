@@ -1,6 +1,6 @@
 import type { IOMessageInbound } from '../../IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
-import type { IOMessageOutboundToPersist } from './IOMessageOutboundToPersist.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
 /** Stores inbound and outbound message logs. */
@@ -16,7 +16,9 @@ export interface LoggedIOMessageRepository {
      * User and story IDs default to null unless supplied.
      */
     persistOutbound(
-        messages: IOMessageOutboundToPersist | IOMessageOutboundToPersist[],
+        messages:
+            | Omit<IOMessageOutbound, 'messageLocalId'>
+            | Omit<IOMessageOutbound, 'messageLocalId'>[],
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<LoggedIOMessage[]>;
 

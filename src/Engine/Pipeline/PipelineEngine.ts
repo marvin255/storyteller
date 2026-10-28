@@ -18,10 +18,10 @@ import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
 type IncomingData = IOMessageInbound | IOMessageInbound[];
 
-type PipelineResultMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
+type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 
 interface PipelineResult {
-    readonly newMessages: Readonly<PipelineResultMessage>[];
+    readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
     readonly updatedStory: Readonly<Story>;
 }
 
@@ -141,7 +141,7 @@ export class PipelineEngine implements Engine {
         messages: LoggedIOMessage[],
         logger: Logger,
     ): Promise<PipelineResult> {
-        const newMessages: PipelineResultMessage[] = [];
+        const outboundMessages: PipelineResultOutboundMessage[] = [];
         let updatedStory = story;
         for (const operation of this.operations) {
             const result = await this.runPipelineOperation(
@@ -150,12 +150,12 @@ export class PipelineEngine implements Engine {
                 messages,
                 logger,
             );
-            result.newMessages
+            result.outboundMessages
                 ?.map((m) => ({
                     contextId: story.contextId,
                     content: m.content,
                 }))
-                .forEach((m) => newMessages.push(m));
+                .forEach((m) => outboundMessages.push(m));
             if (result.storyChanges) {
                 updatedStory = { ...updatedStory, ...result.storyChanges };
             }
@@ -164,7 +164,7 @@ export class PipelineEngine implements Engine {
                 break;
             }
         }
-        return { newMessages, updatedStory: updatedStory };
+        return { outboundMessages, updatedStory };
     }
 
     /**
@@ -217,9 +217,12 @@ export class PipelineEngine implements Engine {
                 await storyRepo.save(pipelineResult.updatedStory);
                 const messageRepo = await em.getRepository(LoggedIOMessageRepository);
                 await messageRepo.markAllHandled(incomingMessages, { storyId });
-                const newMessages = await messageRepo.persistOutbound(pipelineResult.newMessages, {
-                    storyId,
-                });
+                const newMessages = await messageRepo.persistOutbound(
+                    pipelineResult.outboundMessages,
+                    {
+                        storyId,
+                    },
+                );
                 return newMessages;
             });
         } catch (error) {

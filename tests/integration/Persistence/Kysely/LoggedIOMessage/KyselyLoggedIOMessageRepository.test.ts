@@ -154,11 +154,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             };
             const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistOutbound([
-                message,
-                { ...message, messageLocalId: undefined },
-                second,
-            ]);
+            const logged = await repository.persistOutbound([message, { ...message }, second]);
 
             expect(logged).toHaveLength(3);
             expect(new Set(logged.map(({ id }) => id)).size).toBe(3);

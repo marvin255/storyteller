@@ -182,7 +182,7 @@ describe('PipelineEngine', () => {
                 storyId: h.story.id,
             };
             const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
-            const pipelineResult = { newMessages: [], updatedStory: h.story };
+            const pipelineResult = { outboundMessages: [], updatedStory: h.story };
             expect(h.logger.getEntries()).toEqual([
                 {
                     level: 'info',
@@ -399,16 +399,22 @@ describe('PipelineEngine', () => {
         test.each([false, true])(
             'collects outbound messages in operation order (stop early: %p)',
             async (stopProcessing) => {
-                const firstReply: NonNullable<PipelineOperationResult['newMessages']>[number] = {
-                    content: 'First reply.',
-                };
-                const secondReply: NonNullable<PipelineOperationResult['newMessages']>[number] = {
+                const firstReply: NonNullable<PipelineOperationResult['outboundMessages']>[number] =
+                    {
+                        content: 'First reply.',
+                    };
+                const secondReply: NonNullable<
+                    PipelineOperationResult['outboundMessages']
+                >[number] = {
                     content: 'Second reply.',
                 };
-                const first = createOperation({ stopProcessing: false, newMessages: [firstReply] });
+                const first = createOperation({
+                    stopProcessing: false,
+                    outboundMessages: [firstReply],
+                });
                 const second = createOperation({
                     stopProcessing,
-                    newMessages: [secondReply],
+                    outboundMessages: [secondReply],
                     storyChanges: { status: 'closed' },
                 });
                 const third = createOperation();
@@ -504,12 +510,12 @@ describe('PipelineEngine', () => {
         });
 
         test('sends each saved output and stores its returned external ID on the matching log', async () => {
-            const replies: NonNullable<PipelineOperationResult['newMessages']> = [
+            const replies: NonNullable<PipelineOperationResult['outboundMessages']> = [
                 { content: 'First reply.' },
                 { content: 'Second reply.' },
             ];
             const h = createHarness([
-                createOperation({ stopProcessing: false, newMessages: replies }),
+                createOperation({ stopProcessing: false, outboundMessages: replies }),
             ]);
             const loggedMessages = replies.map((message, index) =>
                 createLoggedMessage({
@@ -871,7 +877,7 @@ describe('PipelineEngine', () => {
                         message: 'Pipeline updates failed',
                         error,
                         context: expect.objectContaining({
-                            pipelineResult: { newMessages: [], updatedStory: h.story },
+                            pipelineResult: { outboundMessages: [], updatedStory: h.story },
                         }),
                     },
                 ]);
