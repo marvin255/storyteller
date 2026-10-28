@@ -1,9 +1,9 @@
 import type { Expression, Kysely, SqlBool } from 'kysely';
 
+import type { IOMessageOutboundToPersist } from '../../../Contracts/Domain/LoggedIOMessage/IOMessageOutboundToPersist.js';
 import type { LoggedIOMessage } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import type { LoggedIOMessageRepository } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
-import type { IOMessageOutbound } from '../../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../Contracts/Shared/Id.js';
 import type { KyselyDatabase } from '../KyselyDatabase.js';
 import {
@@ -86,9 +86,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
     }
 
     async persistOutbound(
-        messages:
-            | Omit<IOMessageOutbound, 'messageLocalId'>
-            | Omit<IOMessageOutbound, 'messageLocalId'>[],
+        messages: IOMessageOutboundToPersist | IOMessageOutboundToPersist[],
         updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>> = {},
     ): Promise<LoggedIOMessage[]> {
         const messageList = Array.isArray(messages) ? messages : [messages];
