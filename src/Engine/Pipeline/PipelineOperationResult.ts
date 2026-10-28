@@ -1,5 +1,8 @@
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
-import type { PipelineOperationMessage } from './PipelineOperationMessage.js';
+import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
+
+/** An outbound message before persistence assigns its local ID. */
+type PipelineOperationMessage = Omit<IOMessageOutbound, 'messageLocalId' | 'contextId'>;
 
 /**
  * Represents the result of a pipeline operation, including any changes that should be added to the DB or sent to the user.

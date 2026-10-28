@@ -10,7 +10,6 @@ import type { EntityManager } from '../../../../src/Contracts/Persistence/Entity
 import type { RepositoryToken } from '../../../../src/Contracts/Persistence/RepositoryToken.js';
 import { createId, type Id } from '../../../../src/Contracts/Shared/Id.js';
 import type { PipelineOperation } from '../../../../src/Engine/Pipeline/PipelineOperation.js';
-import type { PipelineOperationMessage } from '../../../../src/Engine/Pipeline/PipelineOperationMessage.js';
 import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
 import type { sanitizeMessageArray as SanitizeMessageArray } from '../../../../src/Engine/sanitizeMessageArray.js';
 import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
@@ -400,10 +399,10 @@ describe('PipelineEngine', () => {
         test.each([false, true])(
             'collects outbound messages in operation order (stop early: %p)',
             async (stopProcessing) => {
-                const firstReply: PipelineOperationMessage = {
+                const firstReply: NonNullable<PipelineOperationResult['newMessages']>[number] = {
                     content: 'First reply.',
                 };
-                const secondReply: PipelineOperationMessage = {
+                const secondReply: NonNullable<PipelineOperationResult['newMessages']>[number] = {
                     content: 'Second reply.',
                 };
                 const first = createOperation({ stopProcessing: false, newMessages: [firstReply] });
@@ -505,7 +504,7 @@ describe('PipelineEngine', () => {
         });
 
         test('sends each saved output and stores its returned external ID on the matching log', async () => {
-            const replies: PipelineOperationMessage[] = [
+            const replies: NonNullable<PipelineOperationResult['newMessages']> = [
                 { content: 'First reply.' },
                 { content: 'Second reply.' },
             ];
