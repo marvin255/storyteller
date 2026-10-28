@@ -1,15 +1,29 @@
-import { describe, expect, jest, test } from '@jest/globals';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { ApplicationConfig } from '../../../src/Contracts/Config/ApplicationConfig.js';
+import { LLMConversationMessageRepository } from '../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
+import { LoggedIOMessageRepository } from '../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
+import { StoryRepository } from '../../../src/Contracts/Domain/Story/StoryRepository.js';
 import type { RepositoryToken } from '../../../src/Contracts/Persistence/RepositoryToken.js';
+import { KyselyLLMConversationMessageRepository } from '../../../src/Persistence/Kysely/LLMConversationMessage/KyselyLLMConversationMessageRepository.js';
+import { KyselyLoggedIOMessageRepository } from '../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
+import { KyselyStoryRepository } from '../../../src/Persistence/Kysely/Story/KyselyStoryRepository.js';
 
 const database = { name: 'database' };
+type RepositoryFactory = (db: typeof database) => Promise<unknown>;
+const repositoryFactories = new Map<symbol, RepositoryFactory>();
 const entityManager = {
     close: jest.fn(() => Promise.resolve()),
-    getRepository: <T>(_token: RepositoryToken<T>): Promise<T> => {
-        throw new Error('Not implemented by this test double.');
+    getRepository: async <T>(token: RepositoryToken<T>): Promise<T> => {
+        const factory = repositoryFactories.get(token);
+        if (!factory) {
+            throw new Error(`Repository not registered: ${String(token)}`);
+        }
+        return (await factory(database)) as T;
     },
-    registerRepository: jest.fn(),
+    registerRepository: jest.fn((token: symbol, factory: RepositoryFactory) => {
+        repositoryFactories.set(token, factory);
+    }),
 };
 const createKysely = jest.fn((_config: ApplicationConfig) => database);
 const KyselyEntityManager = jest.fn(
@@ -30,6 +44,11 @@ const { createEntityManager } = await import('../../../src/Persistence/createEnt
 const config = {} as ApplicationConfig;
 
 describe('createEntityManager', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        repositoryFactories.clear();
+    });
+
     test('creates a Kysely entity manager with the configured database', async () => {
         await expect(createEntityManager(config)).resolves.toBe(entityManager);
         expect(createKysely).toHaveBeenCalledWith(config);
@@ -43,5 +62,27 @@ describe('createEntityManager', () => {
         });
 
         await expect(createEntityManager(config)).rejects.toBe(error);
+    });
+
+    test.each([
+        {
+            name: 'LLM conversation messages',
+            token: LLMConversationMessageRepository,
+            implementation: KyselyLLMConversationMessageRepository,
+        },
+        {
+            name: 'logged IO messages',
+            token: LoggedIOMessageRepository,
+            implementation: KyselyLoggedIOMessageRepository,
+        },
+        {
+            name: 'stories',
+            token: StoryRepository,
+            implementation: KyselyStoryRepository,
+        },
+    ])('registers a repository for $name', async ({ token, implementation }) => {
+        const manager = await createEntityManager(config);
+
+        await expect(manager.getRepository<unknown>(token)).resolves.toBeInstanceOf(implementation);
     });
 });

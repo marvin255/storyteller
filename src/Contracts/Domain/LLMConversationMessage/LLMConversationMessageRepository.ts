@@ -1,8 +1,13 @@
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
+import type { LLMConversationMessage } from './LLMConversationMessage.js';
 
 /** Provides access to persisted LLM conversation messages. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- Repository methods will be added later.
-export interface LLMConversationMessageRepository {}
+export interface LLMConversationMessageRepository {
+    /** Creates messages and returns the stored messages with their generated IDs. */
+    create(
+        messages: Omit<LLMConversationMessage, 'id'> | Omit<LLMConversationMessage, 'id'>[],
+    ): Promise<LLMConversationMessage[]>;
+}
 
 /** A unique token used to retrieve the conversation repository from the EntityManager. */
 // eslint-disable-next-line no-redeclare

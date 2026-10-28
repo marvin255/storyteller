@@ -1,3 +1,4 @@
+import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 
@@ -12,5 +13,9 @@ export interface PipelineOperationResult {
     /** Outbound messages; local IDs are assigned after persistence. */
     readonly outboundMessages?: readonly Readonly<
         Omit<IOMessageOutbound, 'messageLocalId' | 'contextId'>
+    >[];
+    /** LLM conversation messages to persist for the current story. */
+    readonly llmConversationMessages?: readonly Readonly<
+        Omit<LLMConversationMessage, 'id' | 'storyId'>
     >[];
 }

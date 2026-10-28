@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+import type { LLMConversationMessage } from '../../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
+import { LLMConversationMessageRepository } from '../../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import type { LoggedIOMessage } from '../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { LoggedIOMessageRepository } from '../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import type { Story } from '../../../../src/Contracts/Domain/Story/Story.js';
@@ -43,6 +45,9 @@ const createOperation = (result: PipelineOperationResult = { stopProcessing: fal
 });
 
 const createRepositories = (story: Story) => ({
+    conversations: {
+        create: jest.fn<LLMConversationMessageRepository['create']>().mockResolvedValue([]),
+    },
     messages: {
         markHandled: jest
             .fn<LoggedIOMessageRepository['markHandled']>()
@@ -68,6 +73,7 @@ const createRepositories = (story: Story) => ({
 const createRepositoryGetter = (repositories: ReturnType<typeof createRepositories>) =>
     jest.fn(<T>(token: RepositoryToken<T>): Promise<T> => {
         const byToken = new Map<symbol, unknown>([
+            [LLMConversationMessageRepository, repositories.conversations],
             [LoggedIOMessageRepository, repositories.messages],
             [StoryRepository, repositories.stories],
         ]);
@@ -182,7 +188,11 @@ describe('PipelineEngine', () => {
                 storyId: h.story.id,
             };
             const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
-            const pipelineResult = { outboundMessages: [], updatedStory: h.story };
+            const pipelineResult = {
+                outboundMessages: [],
+                llmConversationMessages: [],
+                updatedStory: h.story,
+            };
             expect(h.logger.getEntries()).toEqual([
                 {
                     level: 'info',
@@ -478,6 +488,86 @@ describe('PipelineEngine', () => {
             },
         );
 
+        test.each([false, true])(
+            'collects and persists LLM conversation messages in operation order with the story ID (stop early: %p)',
+            async (stopProcessing) => {
+                const messages: NonNullable<PipelineOperationResult['llmConversationMessages']> = [
+                    {
+                        role: 'user',
+                        text: 'Start the story.',
+                        conversationType: 'narration',
+                        createdAt: new Date('2026-01-01T00:00:00Z'),
+                    },
+                    {
+                        role: 'assistant',
+                        text: 'The story begins.',
+                        conversationType: 'narration',
+                        createdAt: new Date('2026-01-01T00:00:01Z'),
+                    },
+                    {
+                        role: 'user',
+                        text: 'Continue the story.',
+                        conversationType: 'narration',
+                        createdAt: new Date('2026-01-01T00:00:02Z'),
+                    },
+                    {
+                        role: 'assistant',
+                        text: 'The story continues.',
+                        conversationType: 'narration',
+                        createdAt: new Date('2026-01-01T00:00:03Z'),
+                    },
+                ];
+                const last = createOperation({
+                    stopProcessing: false,
+                    llmConversationMessages: messages.slice(3),
+                });
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        llmConversationMessages: messages.slice(0, 2),
+                    }),
+                    createOperation(),
+                    createOperation({
+                        stopProcessing,
+                        llmConversationMessages: messages.slice(2, 3),
+                    }),
+                    last,
+                ]);
+
+                await h.engine.handle(h.input);
+
+                expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
+                const completion = h.logger
+                    .getEntries()
+                    .find((entry) => entry.message === 'Message processing completed');
+                expect(completion?.context['pipelineResult']).toEqual({
+                    updatedStory: h.story,
+                    outboundMessages: [],
+                    llmConversationMessages: messages
+                        .slice(0, stopProcessing ? 3 : 4)
+                        .map((message) => ({ ...message, storyId: h.story.id })),
+                });
+                expect(messages.every((message) => !('storyId' in message))).toBe(true);
+                expect(h.transactionGetRepository.mock.calls).toEqual([
+                    [StoryRepository],
+                    [LoggedIOMessageRepository],
+                    [LLMConversationMessageRepository],
+                ]);
+                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
+                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith(
+                    messages
+                        .slice(0, stopProcessing ? 3 : 4)
+                        .map((message) => ({ ...message, storyId: h.story.id })),
+                );
+                expect(h.repositories.conversations.create).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledWith(
+                    [],
+                    { storyId: h.story.id },
+                );
+                expect(h.send).not.toHaveBeenCalled();
+            },
+        );
+
         test('saves the unchanged story and completes all persistence steps when operations produce no output', async () => {
             const h = createHarness();
 
@@ -487,7 +577,11 @@ describe('PipelineEngine', () => {
             expect(h.transactionGetRepository.mock.calls).toEqual([
                 [StoryRepository],
                 [LoggedIOMessageRepository],
+                [LLMConversationMessageRepository],
             ]);
+            expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
+            expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith([]);
+            expect(h.repositories.conversations.create).not.toHaveBeenCalled();
             expect(h.transactionRepositories.stories.save).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.stories.save).toHaveBeenCalledWith(h.story);
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
@@ -569,6 +663,8 @@ describe('PipelineEngine', () => {
             const sent = Promise.withResolvers<Id>();
             const persistenceStarted = Promise.withResolvers<undefined>();
             const persisted = Promise.withResolvers<LoggedIOMessage[]>();
+            const llmPersistenceStarted = Promise.withResolvers<undefined>();
+            const llmPersisted = Promise.withResolvers<LLMConversationMessage[]>();
             const acknowledgementStarted = Promise.withResolvers<undefined>();
             const acknowledged = Promise.withResolvers<undefined>();
             const transactionCompleted = Promise.withResolvers<undefined>();
@@ -592,6 +688,10 @@ describe('PipelineEngine', () => {
                 acknowledgementStarted.resolve(undefined);
                 return acknowledged.promise;
             });
+            h.transactionRepositories.conversations.create.mockImplementationOnce(() => {
+                llmPersistenceStarted.resolve(undefined);
+                return llmPersisted.promise;
+            });
             h.runInTransaction.mockImplementationOnce(async (action) => {
                 const result = await action(h.transactionManager);
                 transactionCompleted.resolve(undefined);
@@ -604,6 +704,11 @@ describe('PipelineEngine', () => {
             expect(h.send).not.toHaveBeenCalled();
             expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
             acknowledged.resolve(undefined);
+            await llmPersistenceStarted.promise;
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.send).not.toHaveBeenCalled();
+            expect(completed).not.toHaveBeenCalled();
+            llmPersisted.resolve([]);
             await persistenceStarted.promise;
             expect(h.send).not.toHaveBeenCalled();
             persisted.resolve([
@@ -626,6 +731,7 @@ describe('PipelineEngine', () => {
             const calls = [
                 h.transactionRepositories.stories.save,
                 h.transactionRepositories.messages.markAllHandled,
+                h.transactionRepositories.conversations.create,
                 h.transactionRepositories.messages.persistOutbound,
                 h.send,
                 h.repositories.messages.markHandled,
@@ -832,6 +938,8 @@ describe('PipelineEngine', () => {
                 'save',
                 'message lookup',
                 'mark handled',
+                'conversation lookup',
+                'create conversation',
                 'persist outgoing',
             ] as const)('logs storage failures without sending: %s', async (stage) => {
                 const h = createHarness();
@@ -867,6 +975,15 @@ describe('PipelineEngine', () => {
                             error,
                         );
                         break;
+                    case 'conversation lookup':
+                        h.transactionGetRepository
+                            .mockResolvedValueOnce(h.transactionRepositories.stories)
+                            .mockResolvedValueOnce(h.transactionRepositories.messages)
+                            .mockRejectedValueOnce(error);
+                        break;
+                    case 'create conversation':
+                        h.transactionRepositories.conversations.create.mockRejectedValueOnce(error);
+                        break;
                 }
 
                 await expect(h.engine.handle(h.input)).rejects.toBe(error);
@@ -877,14 +994,30 @@ describe('PipelineEngine', () => {
                         message: 'Pipeline updates failed',
                         error,
                         context: expect.objectContaining({
-                            pipelineResult: { outboundMessages: [], updatedStory: h.story },
+                            pipelineResult: {
+                                outboundMessages: [],
+                                llmConversationMessages: [],
+                                updatedStory: h.story,
+                            },
                         }),
                     },
                 ]);
                 expect(h.send).not.toHaveBeenCalled();
                 expect(h.repositories.messages.markAllHandled).not.toHaveBeenCalled();
+                expect(h.repositories.conversations.create).not.toHaveBeenCalled();
+                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(
+                    ['create conversation', 'persist outgoing', 'commit'].includes(stage) ? 1 : 0,
+                );
                 expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(
-                    ['mark handled', 'persist outgoing', 'commit'].includes(stage) ? 1 : 0,
+                    [
+                        'mark handled',
+                        'conversation lookup',
+                        'create conversation',
+                        'persist outgoing',
+                        'commit',
+                    ].includes(stage)
+                        ? 1
+                        : 0,
                 );
             });
 

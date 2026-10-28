@@ -1,3 +1,5 @@
+import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
+import { LLMConversationMessageRepository } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import {
     convertToIOMessageOutbound,
     type LoggedIOMessage,
@@ -19,10 +21,12 @@ import type { PipelineOperationResult } from './PipelineOperationResult.js';
 type IncomingData = IOMessageInbound | IOMessageInbound[];
 
 type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
+type PipelineResultLLMConversationMessage = Omit<LLMConversationMessage, 'id'>;
 
 interface PipelineResult {
     readonly updatedStory: Readonly<Story>;
     readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
+    readonly llmConversationMessages: Readonly<PipelineResultLLMConversationMessage>[];
 }
 
 /**
@@ -142,6 +146,7 @@ export class PipelineEngine implements Engine {
         logger: Logger,
     ): Promise<PipelineResult> {
         const outboundMessages: PipelineResultOutboundMessage[] = [];
+        const llmConversationMessages: PipelineResultLLMConversationMessage[] = [];
         let updatedStory = story;
 
         for (const operation of this.operations) {
@@ -163,13 +168,20 @@ export class PipelineEngine implements Engine {
                 });
             }
 
+            for (const message of result.llmConversationMessages ?? []) {
+                llmConversationMessages.push({
+                    ...message,
+                    storyId: story.id,
+                });
+            }
+
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
 
-        return { updatedStory, outboundMessages };
+        return { updatedStory, outboundMessages, llmConversationMessages };
     }
 
     /**
@@ -223,7 +235,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Saves the story and message logs in one transaction.
+     * Saves the story, LLM conversation messages, and message logs in one transaction.
      */
     private async persistPipelineResults(
         incomingMessages: LoggedIOMessage[],
@@ -232,7 +244,7 @@ export class PipelineEngine implements Engine {
     ): Promise<LoggedIOMessage[]> {
         try {
             return await this.entityManager.runInTransaction(async (em) => {
-                const { updatedStory, outboundMessages } = pipelineResult;
+                const { updatedStory, outboundMessages, llmConversationMessages } = pipelineResult;
                 const storyId = updatedStory.id;
 
                 const storyRepo = await em.getRepository(StoryRepository);
@@ -240,6 +252,9 @@ export class PipelineEngine implements Engine {
 
                 const messageRepo = await em.getRepository(LoggedIOMessageRepository);
                 await messageRepo.markAllHandled(incomingMessages, { storyId });
+
+                const conversationRepo = await em.getRepository(LLMConversationMessageRepository);
+                await conversationRepo.create(llmConversationMessages);
 
                 return messageRepo.persistOutbound(outboundMessages, { storyId });
             });

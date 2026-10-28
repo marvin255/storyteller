@@ -10,8 +10,8 @@ import { KyselyLoggedIOMessageRepository } from './Kysely/LoggedIOMessage/Kysely
 import { KyselyStoryRepository } from './Kysely/Story/KyselyStoryRepository.js';
 
 const registerRepositories = (entityManager: KyselyEntityManager) => {
-    entityManager.registerRepository(LLMConversationMessageRepository, () =>
-        Promise.resolve(new KyselyLLMConversationMessageRepository()),
+    entityManager.registerRepository(LLMConversationMessageRepository, (db) =>
+        Promise.resolve(new KyselyLLMConversationMessageRepository(db)),
     );
     entityManager.registerRepository(LoggedIOMessageRepository, (db) =>
         Promise.resolve(new KyselyLoggedIOMessageRepository(db)),
