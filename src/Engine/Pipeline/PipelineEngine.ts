@@ -143,6 +143,7 @@ export class PipelineEngine implements Engine {
     ): Promise<PipelineResult> {
         const outboundMessages: PipelineResultOutboundMessage[] = [];
         let updatedStory = story;
+
         for (const operation of this.operations) {
             const result = await this.runPipelineOperation(
                 operation,
@@ -150,20 +151,24 @@ export class PipelineEngine implements Engine {
                 messages,
                 logger,
             );
-            result.outboundMessages
-                ?.map((m) => ({
+
+            for (const message of result.outboundMessages ?? []) {
+                outboundMessages.push({
                     contextId: story.contextId,
-                    content: m.content,
-                }))
-                .forEach((m) => outboundMessages.push(m));
+                    content: message.content,
+                });
+            }
+
             if (result.storyChanges) {
                 updatedStory = { ...updatedStory, ...result.storyChanges };
             }
+
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
+
         return { outboundMessages, updatedStory };
     }
 
@@ -209,33 +214,53 @@ export class PipelineEngine implements Engine {
         pipelineResult: PipelineResult,
         logger: Logger,
     ): Promise<void> {
-        let newMessages: LoggedIOMessage[];
+        const outboundMessages = await this.persistPipelineResults(
+            incomingMessages,
+            pipelineResult,
+            logger,
+        );
+
+        await this.sendOutboundMessages(outboundMessages, logger);
+    }
+
+    /**
+     * Saves the story and message logs in one transaction.
+     */
+    private async persistPipelineResults(
+        incomingMessages: LoggedIOMessage[],
+        pipelineResult: PipelineResult,
+        logger: Logger,
+    ): Promise<LoggedIOMessage[]> {
         try {
-            newMessages = await this.entityManager.runInTransaction(async (em) => {
-                const storyId = pipelineResult.updatedStory.id;
+            return await this.entityManager.runInTransaction(async (em) => {
+                const { updatedStory, outboundMessages } = pipelineResult;
+                const storyId = updatedStory.id;
+
                 const storyRepo = await em.getRepository(StoryRepository);
-                await storyRepo.save(pipelineResult.updatedStory);
+                await storyRepo.save(updatedStory);
+
                 const messageRepo = await em.getRepository(LoggedIOMessageRepository);
                 await messageRepo.markAllHandled(incomingMessages, { storyId });
-                const newMessages = await messageRepo.persistOutbound(
-                    pipelineResult.outboundMessages,
-                    {
-                        storyId,
-                    },
-                );
-                return newMessages;
+
+                return messageRepo.persistOutbound(outboundMessages, { storyId });
             });
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
             throw error;
         }
+    }
 
-        const messageRepo = await this.entityManager.getRepository(LoggedIOMessageRepository);
-        for (const message of newMessages) {
+    /**
+     * Sends saved outbound messages and records their external IDs in order.
+     */
+    private async sendOutboundMessages(messages: LoggedIOMessage[], logger: Logger): Promise<void> {
+        const messageRepository = await this.entityManager.getRepository(LoggedIOMessageRepository);
+
+        for (const message of messages) {
             const outboundMessage = convertToIOMessageOutbound(message);
             try {
                 const messageContextId = await this.messageSender.send(outboundMessage);
-                await messageRepo.markHandled(message, { messageContextId });
+                await messageRepository.markHandled(message, { messageContextId });
             } catch (error) {
                 logger.error('Pipeline message sending failed', error, { outboundMessage });
                 throw error;
