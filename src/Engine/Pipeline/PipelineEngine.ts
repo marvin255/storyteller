@@ -26,7 +26,7 @@ interface PipelineResult {
 }
 
 /**
- * Narrative engine that processes messages through a pipeline of operations.
+ * Processes story messages through an ordered pipeline.
  */
 export class PipelineEngine implements Engine {
     constructor(
@@ -41,7 +41,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Handles incoming messages by processing them through the pipeline.
+     * Processes incoming messages, saves results, and sends replies.
      */
     async handle(message: IncomingData): Promise<void> {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
@@ -70,7 +70,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Sanitizes incoming messages, then persists them to the database.
+     * Sanitizes and persists messages, returning unhandled inbound messages.
      */
     private async sanitizeAndLogIncomingMessages(
         message: IncomingData,
@@ -88,7 +88,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Persists the incoming messages and filters out those that are already handled or not inbound.
+     * Persists messages and keeps only unhandled inbound messages.
      */
     private async persistIncomingMessages(
         messages: IOMessageInbound[],
@@ -109,7 +109,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Extracts the context ID from the first message in the array.
+     * Returns the first message's context ID, if available.
      */
     private getContextIdFromMessages(messages: LoggedIOMessage[]): Id | undefined {
         if (messages.length === 0 || !messages[0]?.contextId) {
@@ -119,7 +119,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Loads an existing story by context ID or creates a new one if none exists.
+     * Finds or creates the context's active story.
      */
     private async loadOrCreateStory(contextId: Id, logger: Logger): Promise<Story> {
         const storyRepository = await this.entityManager.getRepository(StoryRepository);
@@ -134,7 +134,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Runs all operations in the pipeline sequentially, passing the context to each operation.
+     * Runs operations in order, collecting messages and updating the story.
      */
     private async runPipeline(
         story: Story,
@@ -168,7 +168,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Runs a single operation in the pipeline and returns the result.
+     * Runs one operation, logging its context and outcome.
      */
     private async runPipelineOperation(
         operation: PipelineOperation,
@@ -202,7 +202,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Saves pipeline results before sending persisted messages.
+     * Saves results atomically, then sends and marks outbound messages handled.
      */
     private async storePipelineResults(
         incomingMessages: LoggedIOMessage[],
