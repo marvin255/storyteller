@@ -21,8 +21,8 @@ type IncomingData = IOMessageInbound | IOMessageInbound[];
 type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 
 interface PipelineResult {
-    readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
     readonly updatedStory: Readonly<Story>;
+    readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
 }
 
 /**
@@ -46,7 +46,7 @@ export class PipelineEngine implements Engine {
     async handle(message: IncomingData): Promise<void> {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
 
-        const messages = await this.sanitizeAndLogIncomingMessages(message, logger);
+        const messages = await this.sanitizeAndPersistIncomingMessages(message, logger);
         if (messages.length === 0) {
             logger.warn('No messages found to process', { message });
             return Promise.resolve();
@@ -72,7 +72,7 @@ export class PipelineEngine implements Engine {
     /**
      * Sanitizes and persists messages, returning unhandled inbound messages.
      */
-    private async sanitizeAndLogIncomingMessages(
+    private async sanitizeAndPersistIncomingMessages(
         message: IncomingData,
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
@@ -152,15 +152,15 @@ export class PipelineEngine implements Engine {
                 logger,
             );
 
-            for (const message of result.outboundMessages ?? []) {
-                outboundMessages.push({
-                    contextId: story.contextId,
-                    content: message.content,
-                });
-            }
-
             if (result.storyChanges) {
                 updatedStory = { ...updatedStory, ...result.storyChanges };
+            }
+
+            for (const message of result.outboundMessages ?? []) {
+                outboundMessages.push({
+                    ...message,
+                    contextId: story.contextId,
+                });
             }
 
             if (result.stopProcessing) {
@@ -169,7 +169,7 @@ export class PipelineEngine implements Engine {
             }
         }
 
-        return { outboundMessages, updatedStory };
+        return { updatedStory, outboundMessages };
     }
 
     /**
@@ -219,7 +219,6 @@ export class PipelineEngine implements Engine {
             pipelineResult,
             logger,
         );
-
         await this.sendOutboundMessages(outboundMessages, logger);
     }
 
@@ -255,7 +254,6 @@ export class PipelineEngine implements Engine {
      */
     private async sendOutboundMessages(messages: LoggedIOMessage[], logger: Logger): Promise<void> {
         const messageRepository = await this.entityManager.getRepository(LoggedIOMessageRepository);
-
         for (const message of messages) {
             const outboundMessage = convertToIOMessageOutbound(message);
             try {
