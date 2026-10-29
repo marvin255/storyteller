@@ -1,3 +1,4 @@
+import type { Character } from '../../Contracts/Domain/Character/Character.js';
 import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
@@ -8,6 +9,10 @@ import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbo
 export interface PipelineOperationResult {
     /** Indicates whether the pipeline should stop processing further operations. */
     readonly stopProcessing: boolean;
+    /** Characters to create (without an ID) or update (with an ID) for the current story. */
+    readonly characters?: readonly Readonly<
+        Omit<Character, 'id' | 'storyId'> | Omit<Character, 'storyId'>
+    >[];
     /** Optional changes to the story resulting from the operation. */
     readonly storyChanges?: Readonly<Omit<Partial<Story>, 'id' | 'contextId'>>;
     /** Outbound messages; local IDs are assigned after persistence. */

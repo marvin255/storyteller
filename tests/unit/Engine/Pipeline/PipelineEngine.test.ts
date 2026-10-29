@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+import type { Character } from '../../../../src/Contracts/Domain/Character/Character.js';
+import { CharacterRepository } from '../../../../src/Contracts/Domain/Character/CharacterRepository.js';
 import type { LLMConversationMessage } from '../../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import { LLMConversationMessageRepository } from '../../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import type { LoggedIOMessage } from '../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
@@ -45,6 +47,10 @@ const createOperation = (result: PipelineOperationResult = { stopProcessing: fal
 });
 
 const createRepositories = (story: Story) => ({
+    characters: {
+        create: jest.fn<CharacterRepository['create']>().mockResolvedValue([]),
+        update: jest.fn<CharacterRepository['update']>().mockResolvedValue(undefined),
+    },
     conversations: {
         create: jest.fn<LLMConversationMessageRepository['create']>().mockResolvedValue([]),
     },
@@ -73,6 +79,7 @@ const createRepositories = (story: Story) => ({
 const createRepositoryGetter = (repositories: ReturnType<typeof createRepositories>) =>
     jest.fn(<T>(token: RepositoryToken<T>): Promise<T> => {
         const byToken = new Map<symbol, unknown>([
+            [CharacterRepository, repositories.characters],
             [LLMConversationMessageRepository, repositories.conversations],
             [LoggedIOMessageRepository, repositories.messages],
             [StoryRepository, repositories.stories],
@@ -189,6 +196,7 @@ describe('PipelineEngine', () => {
             };
             const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
             const pipelineResult = {
+                characters: [],
                 outboundMessages: [],
                 llmConversationMessages: [],
                 updatedStory: h.story,
@@ -375,7 +383,7 @@ describe('PipelineEngine', () => {
             expect(h.runInTransaction).not.toHaveBeenCalled();
             pending.resolve({
                 stopProcessing: false,
-                storyChanges: { status: 'in-progress', contextId: createId('updated-context') },
+                storyChanges: { status: 'in-progress' },
             });
             await handling;
 
@@ -384,7 +392,6 @@ describe('PipelineEngine', () => {
                 story: {
                     ...h.story,
                     status: 'in-progress',
-                    contextId: createId('updated-context'),
                 },
                 messages: h.incoming,
                 logger: h.logger,
@@ -392,7 +399,6 @@ describe('PipelineEngine', () => {
             const updatedStory: Story = {
                 ...h.story,
                 status: 'closed',
-                contextId: createId('updated-context'),
             };
             expect(third.run).toHaveBeenCalledTimes(1);
             expect(third.run).toHaveBeenCalledWith({
@@ -541,6 +547,7 @@ describe('PipelineEngine', () => {
                     .getEntries()
                     .find((entry) => entry.message === 'Message processing completed');
                 expect(completion?.context['pipelineResult']).toEqual({
+                    characters: [],
                     updatedStory: h.story,
                     outboundMessages: [],
                     llmConversationMessages: messages
@@ -552,6 +559,7 @@ describe('PipelineEngine', () => {
                     [StoryRepository],
                     [LoggedIOMessageRepository],
                     [LLMConversationMessageRepository],
+                    [CharacterRepository],
                 ]);
                 expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
                 expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith(
@@ -568,6 +576,133 @@ describe('PipelineEngine', () => {
             },
         );
 
+        test.each([false, true])(
+            'creates characters in bulk and updates existing characters individually for the current story (stop early: %p)',
+            async (stopProcessing) => {
+                const newCharacter = { name: 'Ada', description: 'A traveler.', userId: null };
+                const existingCharacter = {
+                    ...newCharacter,
+                    id: 0,
+                    name: 'Bram',
+                    userId: createId('user-bram'),
+                };
+                const laterCharacter = { ...newCharacter, name: 'Clara' };
+                const last = createOperation({
+                    stopProcessing: false,
+                    characters: [laterCharacter],
+                });
+                const firstCharacters = Object.freeze([
+                    Object.freeze(newCharacter),
+                    Object.freeze(existingCharacter),
+                ]);
+                const h = createHarness([
+                    createOperation({ stopProcessing: false, characters: firstCharacters }),
+                    createOperation(),
+                    createOperation({
+                        stopProcessing,
+                        characters: [{ ...existingCharacter, id: 12 }],
+                    }),
+                    last,
+                ]);
+
+                await h.engine.handle(h.input);
+
+                expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
+                expect(h.transactionRepositories.characters.create).toHaveBeenCalledTimes(1);
+                expect(h.transactionRepositories.characters.create).toHaveBeenCalledWith(
+                    (stopProcessing ? [newCharacter] : [newCharacter, laterCharacter]).map(
+                        (character) => ({ ...character, storyId: h.story.id }),
+                    ),
+                );
+                expect(h.transactionRepositories.characters.update.mock.calls).toEqual([
+                    [{ ...existingCharacter, storyId: h.story.id }],
+                    [{ ...existingCharacter, id: 12, storyId: h.story.id }],
+                ]);
+                expect(h.repositories.characters.create).not.toHaveBeenCalled();
+                expect(h.repositories.characters.update).not.toHaveBeenCalled();
+                expect(firstCharacters.every((character) => !('storyId' in character))).toBe(true);
+            },
+        );
+
+        test('waits for character creation and each update before persisting outgoing messages', async () => {
+            const character = { name: 'Ada', description: 'A traveler.', userId: null };
+            const h = createHarness([
+                createOperation({
+                    stopProcessing: false,
+                    characters: [character, { ...character, id: 1 }, { ...character, id: 2 }],
+                }),
+            ]);
+            const createStarted = Promise.withResolvers<undefined>();
+            const created = Promise.withResolvers<Character[]>();
+            const updateStarted = Promise.withResolvers<undefined>();
+            const updated = Promise.withResolvers<undefined>();
+            h.transactionRepositories.characters.create.mockImplementationOnce(() => {
+                createStarted.resolve(undefined);
+                return created.promise;
+            });
+            h.transactionRepositories.characters.update.mockImplementationOnce(() => {
+                updateStarted.resolve(undefined);
+                return updated.promise;
+            });
+
+            const handling = h.engine.handle(h.input);
+            await createStarted.promise;
+            expect(h.transactionRepositories.characters.update).not.toHaveBeenCalled();
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            created.resolve([]);
+            await updateStarted.promise;
+            expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(1);
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            updated.resolve(undefined);
+            await handling;
+
+            expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(2);
+            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+        });
+
+        test.each(['lookup', 'create', 'update'] as const)(
+            'propagates character persistence failures without sending outgoing messages: %s',
+            async (stage) => {
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        characters: [
+                            { name: 'Ada', description: 'A traveler.', userId: null, id: 1 },
+                            { name: 'Bram', description: 'A guide.', userId: null, id: 2 },
+                        ],
+                        outboundMessages: [{ content: 'Reply.' }],
+                    }),
+                ]);
+                const error = new Error(`Character ${stage} failed`);
+                if (stage === 'lookup') {
+                    h.transactionGetRepository
+                        .mockResolvedValueOnce(h.transactionRepositories.stories)
+                        .mockResolvedValueOnce(h.transactionRepositories.messages)
+                        .mockResolvedValueOnce(h.transactionRepositories.conversations)
+                        .mockRejectedValueOnce(error);
+                } else {
+                    h.transactionRepositories.characters[stage].mockRejectedValueOnce(error);
+                }
+
+                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+
+                expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(
+                    stage === 'update' ? 1 : 0,
+                );
+                expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+                expect(h.send).not.toHaveBeenCalled();
+                expect(h.logger.getEntries()).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            level: 'error',
+                            message: 'Pipeline updates failed',
+                            error,
+                        }),
+                    ]),
+                );
+            },
+        );
+
         test('updates the unchanged story and completes all persistence steps when operations produce no output', async () => {
             const h = createHarness();
 
@@ -578,9 +713,12 @@ describe('PipelineEngine', () => {
                 [StoryRepository],
                 [LoggedIOMessageRepository],
                 [LLMConversationMessageRepository],
+                [CharacterRepository],
             ]);
             expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith([]);
+            expect(h.transactionRepositories.characters.create).toHaveBeenCalledWith([]);
+            expect(h.transactionRepositories.characters.update).not.toHaveBeenCalled();
             expect(h.repositories.conversations.create).not.toHaveBeenCalled();
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(h.story);
@@ -995,6 +1133,7 @@ describe('PipelineEngine', () => {
                         error,
                         context: expect.objectContaining({
                             pipelineResult: {
+                                characters: [],
                                 outboundMessages: [],
                                 llmConversationMessages: [],
                                 updatedStory: h.story,

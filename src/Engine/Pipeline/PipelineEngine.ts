@@ -1,3 +1,5 @@
+import type { Character } from '../../Contracts/Domain/Character/Character.js';
+import { CharacterRepository } from '../../Contracts/Domain/Character/CharacterRepository.js';
 import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import { LLMConversationMessageRepository } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import {
@@ -22,11 +24,13 @@ type IncomingData = IOMessageInbound | IOMessageInbound[];
 
 type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 type PipelineResultLLMConversationMessage = Omit<LLMConversationMessage, 'id'>;
+type PipelineResultCharacter = Omit<Character, 'id'> | Character;
 
 interface PipelineResult {
     readonly updatedStory: Readonly<Story>;
     readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
     readonly llmConversationMessages: Readonly<PipelineResultLLMConversationMessage>[];
+    readonly characters: Readonly<PipelineResultCharacter>[];
 }
 
 /**
@@ -147,6 +151,7 @@ export class PipelineEngine implements Engine {
     ): Promise<PipelineResult> {
         const outboundMessages: PipelineResultOutboundMessage[] = [];
         const llmConversationMessages: PipelineResultLLMConversationMessage[] = [];
+        const characters: PipelineResultCharacter[] = [];
         let updatedStory = story;
 
         for (const operation of this.operations) {
@@ -175,13 +180,17 @@ export class PipelineEngine implements Engine {
                 });
             }
 
+            for (const character of result.characters ?? []) {
+                characters.push({ ...character, storyId: story.id });
+            }
+
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
 
-        return { updatedStory, outboundMessages, llmConversationMessages };
+        return { updatedStory, outboundMessages, llmConversationMessages, characters };
     }
 
     /**
@@ -235,7 +244,7 @@ export class PipelineEngine implements Engine {
     }
 
     /**
-     * Saves the story, LLM conversation messages, and message logs in one transaction.
+     * Saves the story, characters, LLM conversation messages, and message logs in one transaction.
      */
     private async persistPipelineResults(
         incomingMessages: LoggedIOMessage[],
@@ -244,7 +253,8 @@ export class PipelineEngine implements Engine {
     ): Promise<LoggedIOMessage[]> {
         try {
             return await this.entityManager.runInTransaction(async (em) => {
-                const { updatedStory, outboundMessages, llmConversationMessages } = pipelineResult;
+                const { updatedStory, outboundMessages, llmConversationMessages, characters } =
+                    pipelineResult;
                 const storyId = updatedStory.id;
 
                 const storyRepo = await em.getRepository(StoryRepository);
@@ -255,6 +265,14 @@ export class PipelineEngine implements Engine {
 
                 const conversationRepo = await em.getRepository(LLMConversationMessageRepository);
                 await conversationRepo.create(llmConversationMessages);
+
+                const characterRepo = await em.getRepository(CharacterRepository);
+                await characterRepo.create(characters.filter((character) => !('id' in character)));
+                for (const character of characters) {
+                    if ('id' in character) {
+                        await characterRepo.update(character);
+                    }
+                }
 
                 return messageRepo.persistOutbound(outboundMessages, { storyId });
             });
