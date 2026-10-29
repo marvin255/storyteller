@@ -25,12 +25,16 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
 export class KyselyStoryRepository implements StoryRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
-    async save(story: Story): Promise<void> {
-        await this.db
+    async update(story: Story): Promise<void> {
+        const result = await this.db
             .updateTable(STORY_TABLE)
             .set({ contextId: story.contextId, status: story.status })
             .where('id', '=', story.id)
-            .execute();
+            .executeTakeFirst();
+
+        if (result.numUpdatedRows === 0n) {
+            throw new Error(`Story with ID ${story.id.toString()} not found`);
+        }
     }
 
     async findOrCreateActiveStoryForContextId(contextId: Id): Promise<Story> {

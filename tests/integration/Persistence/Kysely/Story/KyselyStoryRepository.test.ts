@@ -41,7 +41,7 @@ describe('KyselyStoryRepository', () => {
         await db.destroy();
     });
 
-    describe('save', () => {
+    describe('update', () => {
         test.each<StoryStatus>(['new', 'in-progress', 'closed'])(
             'persists the %s status only for the requested story ID',
             async (status) => {
@@ -60,8 +60,8 @@ describe('KyselyStoryRepository', () => {
                 const repository = new KyselyStoryRepository(database());
                 const story: Story = { ...stored, contextId: contextIds.matching, status };
 
-                await expect(repository.save(story)).resolves.toBeUndefined();
-                await repository.save(story);
+                await expect(repository.update(story)).resolves.toBeUndefined();
+                await repository.update(story);
 
                 const matching = await selectFromDb(STORY_TABLE, {
                     contextId: contextIds.matching,
@@ -86,7 +86,7 @@ describe('KyselyStoryRepository', () => {
                 status: 'in-progress',
             };
 
-            await repository.save(story);
+            await repository.update(story);
 
             await expect(
                 selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
@@ -96,7 +96,7 @@ describe('KyselyStoryRepository', () => {
             ).resolves.toEqual([story]);
         });
 
-        test('does not insert a missing story or update another story with the same context ID', async () => {
+        test('throws for a missing story without changing another story with the same context ID', async () => {
             const stored = await createInDb(STORY_TABLE, {
                 contextId: contextIds.matching,
                 status: 'new',
@@ -109,12 +109,12 @@ describe('KyselyStoryRepository', () => {
             const repository = new KyselyStoryRepository(database());
 
             await expect(
-                repository.save({
+                repository.update({
                     ...removed,
                     contextId: contextIds.matching,
                     status: 'in-progress',
                 }),
-            ).resolves.toBeUndefined();
+            ).rejects.toThrow(`Story with ID ${removed.id.toString()} not found`);
 
             await expect(
                 selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
@@ -126,7 +126,7 @@ describe('KyselyStoryRepository', () => {
             const story = await repository.findOrCreateActiveStoryForContextId(contextIds.matching);
             const closed: Story = { ...story, status: 'closed' };
 
-            await repository.save(closed);
+            await repository.update(closed);
 
             const active = await repository.findOrCreateActiveStoryForContextId(
                 contextIds.matching,

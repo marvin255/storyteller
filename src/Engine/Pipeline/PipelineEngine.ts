@@ -248,7 +248,7 @@ export class PipelineEngine implements Engine {
                 const storyId = updatedStory.id;
 
                 const storyRepo = await em.getRepository(StoryRepository);
-                await storyRepo.save(updatedStory);
+                await storyRepo.update(updatedStory);
 
                 const messageRepo = await em.getRepository(LoggedIOMessageRepository);
                 await messageRepo.markAllHandled(incomingMessages, { storyId });
