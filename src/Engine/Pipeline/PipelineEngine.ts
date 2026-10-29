@@ -7,6 +7,8 @@ import {
     type LoggedIOMessage,
 } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { LoggedIOMessageRepository } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
+import type { Place } from '../../Contracts/Domain/Place/Place.js';
+import { PlaceRepository } from '../../Contracts/Domain/Place/PlaceRepository.js';
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import { StoryRepository } from '../../Contracts/Domain/Story/StoryRepository.js';
 import type { Engine } from '../../Contracts/Engine/Engine.js';
@@ -25,17 +27,17 @@ type IncomingData = IOMessageInbound | IOMessageInbound[];
 type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 type PipelineResultLLMConversationMessage = Omit<LLMConversationMessage, 'id'>;
 type PipelineResultCharacter = Omit<Character, 'id'> | Character;
+type PipelineResultPlace = Omit<Place, 'id'> | Place;
 
 interface PipelineResult {
     readonly updatedStory: Readonly<Story>;
     readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
     readonly llmConversationMessages: Readonly<PipelineResultLLMConversationMessage>[];
     readonly characters: Readonly<PipelineResultCharacter>[];
+    readonly places: Readonly<PipelineResultPlace>[];
 }
 
-/**
- * Processes story messages through an ordered pipeline.
- */
+/** Runs story operations and saves their results. */
 export class PipelineEngine implements Engine {
     constructor(
         private readonly operations: readonly Readonly<PipelineOperation>[],
@@ -48,9 +50,7 @@ export class PipelineEngine implements Engine {
         }
     }
 
-    /**
-     * Processes incoming messages, saves results, and sends replies.
-     */
+    /** Processes messages and sends saved replies. */
     async handle(message: IncomingData): Promise<void> {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
 
@@ -77,9 +77,7 @@ export class PipelineEngine implements Engine {
         await this.storePipelineResults(messages, pipelineResult, logger);
     }
 
-    /**
-     * Sanitizes and persists messages, returning unhandled inbound messages.
-     */
+    /** Sanitizes input and returns saved, unhandled messages. */
     private async sanitizeAndPersistIncomingMessages(
         message: IncomingData,
         logger: Logger,
@@ -95,9 +93,7 @@ export class PipelineEngine implements Engine {
         return Promise.resolve(messages);
     }
 
-    /**
-     * Persists messages and keeps only unhandled inbound messages.
-     */
+    /** Saves inbound messages and returns those not yet handled. */
     private async persistIncomingMessages(
         messages: IOMessageInbound[],
         logger: Logger,
@@ -116,9 +112,7 @@ export class PipelineEngine implements Engine {
         return Promise.resolve(unhandledInboundMessages);
     }
 
-    /**
-     * Returns the first message's context ID, if available.
-     */
+    /** Reads the first message's context ID. */
     private getContextIdFromMessages(messages: LoggedIOMessage[]): Id | undefined {
         if (messages.length === 0 || !messages[0]?.contextId) {
             return undefined;
@@ -126,9 +120,7 @@ export class PipelineEngine implements Engine {
         return createId(messages[0].contextId);
     }
 
-    /**
-     * Finds or creates the context's active story.
-     */
+    /** Finds or creates an active story for the context. */
     private async loadOrCreateStory(contextId: Id, logger: Logger): Promise<Story> {
         const storyRepository = await this.entityManager.getRepository(StoryRepository);
         let story: Story;
@@ -141,9 +133,7 @@ export class PipelineEngine implements Engine {
         return story;
     }
 
-    /**
-     * Runs operations in order, collecting messages and updating the story.
-     */
+    /** Runs operations in order and collects their changes. */
     private async runPipeline(
         story: Story,
         messages: LoggedIOMessage[],
@@ -152,6 +142,7 @@ export class PipelineEngine implements Engine {
         const outboundMessages: PipelineResultOutboundMessage[] = [];
         const llmConversationMessages: PipelineResultLLMConversationMessage[] = [];
         const characters: PipelineResultCharacter[] = [];
+        const places: PipelineResultPlace[] = [];
         let updatedStory = story;
 
         for (const operation of this.operations) {
@@ -184,18 +175,20 @@ export class PipelineEngine implements Engine {
                 characters.push({ ...character, storyId: story.id });
             }
 
+            for (const place of result.places ?? []) {
+                places.push({ ...place, storyId: story.id });
+            }
+
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
 
-        return { updatedStory, outboundMessages, llmConversationMessages, characters };
+        return { updatedStory, outboundMessages, llmConversationMessages, characters, places };
     }
 
-    /**
-     * Runs one operation, logging its context and outcome.
-     */
+    /** Runs an operation and logs its result or failure. */
     private async runPipelineOperation(
         operation: PipelineOperation,
         story: Story,
@@ -227,9 +220,7 @@ export class PipelineEngine implements Engine {
         return result;
     }
 
-    /**
-     * Saves results atomically, then sends and marks outbound messages handled.
-     */
+    /** Saves results before sending replies. */
     private async storePipelineResults(
         incomingMessages: LoggedIOMessage[],
         pipelineResult: PipelineResult,
@@ -243,9 +234,7 @@ export class PipelineEngine implements Engine {
         await this.sendOutboundMessages(outboundMessages, logger);
     }
 
-    /**
-     * Saves the story, characters, LLM conversation messages, and message logs in one transaction.
-     */
+    /** Saves all pipeline changes in one transaction. */
     private async persistPipelineResults(
         incomingMessages: LoggedIOMessage[],
         pipelineResult: PipelineResult,
@@ -253,8 +242,13 @@ export class PipelineEngine implements Engine {
     ): Promise<LoggedIOMessage[]> {
         try {
             return await this.entityManager.runInTransaction(async (em) => {
-                const { updatedStory, outboundMessages, llmConversationMessages, characters } =
-                    pipelineResult;
+                const {
+                    updatedStory,
+                    outboundMessages,
+                    llmConversationMessages,
+                    characters,
+                    places,
+                } = pipelineResult;
                 const storyId = updatedStory.id;
 
                 const storyRepo = await em.getRepository(StoryRepository);
@@ -274,6 +268,14 @@ export class PipelineEngine implements Engine {
                     }
                 }
 
+                const placeRepo = await em.getRepository(PlaceRepository);
+                await placeRepo.create(places.filter((place) => !('id' in place)));
+                for (const place of places) {
+                    if ('id' in place) {
+                        await placeRepo.update(place);
+                    }
+                }
+
                 return messageRepo.persistOutbound(outboundMessages, { storyId });
             });
         } catch (error) {
@@ -282,9 +284,7 @@ export class PipelineEngine implements Engine {
         }
     }
 
-    /**
-     * Sends saved outbound messages and records their external IDs in order.
-     */
+    /** Sends replies in order and saves their external IDs. */
     private async sendOutboundMessages(messages: LoggedIOMessage[], logger: Logger): Promise<void> {
         const messageRepository = await this.entityManager.getRepository(LoggedIOMessageRepository);
         for (const message of messages) {

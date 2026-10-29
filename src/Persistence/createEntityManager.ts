@@ -23,8 +23,8 @@ const registerRepositories = (entityManager: KyselyEntityManager) => {
     entityManager.registerRepository(LoggedIOMessageRepository, (db) =>
         Promise.resolve(new KyselyLoggedIOMessageRepository(db)),
     );
-    entityManager.registerRepository(PlaceRepository, () =>
-        Promise.resolve(new KyselyPlaceRepository()),
+    entityManager.registerRepository(PlaceRepository, (db) =>
+        Promise.resolve(new KyselyPlaceRepository(db)),
     );
     entityManager.registerRepository(StoryRepository, (db) =>
         Promise.resolve(new KyselyStoryRepository(db)),
