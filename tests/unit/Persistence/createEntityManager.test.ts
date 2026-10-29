@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { ApplicationConfig } from '../../../src/Contracts/Config/ApplicationConfig.js';
+import { ChapterRepository } from '../../../src/Contracts/Domain/Chapter/ChapterRepository.js';
 import { CharacterRepository } from '../../../src/Contracts/Domain/Character/CharacterRepository.js';
 import { LLMConversationMessageRepository } from '../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import { LoggedIOMessageRepository } from '../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import { PlaceRepository } from '../../../src/Contracts/Domain/Place/PlaceRepository.js';
 import { StoryRepository } from '../../../src/Contracts/Domain/Story/StoryRepository.js';
 import type { RepositoryToken } from '../../../src/Contracts/Persistence/RepositoryToken.js';
+import { KyselyChapterRepository } from '../../../src/Persistence/Kysely/Chapter/KyselyChapterRepository.js';
 import { KyselyCharacterRepository } from '../../../src/Persistence/Kysely/Character/KyselyCharacterRepository.js';
 import { KyselyLLMConversationMessageRepository } from '../../../src/Persistence/Kysely/LLMConversationMessage/KyselyLLMConversationMessageRepository.js';
 import { KyselyLoggedIOMessageRepository } from '../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
@@ -69,6 +71,11 @@ describe('createEntityManager', () => {
     });
 
     test.each([
+        {
+            name: 'chapters',
+            token: ChapterRepository,
+            implementation: KyselyChapterRepository,
+        },
         {
             name: 'characters',
             token: CharacterRepository,
