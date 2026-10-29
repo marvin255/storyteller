@@ -1,3 +1,5 @@
+import type { Chapter } from '../../Contracts/Domain/Chapter/Chapter.js';
+import { ChapterRepository } from '../../Contracts/Domain/Chapter/ChapterRepository.js';
 import type { Character } from '../../Contracts/Domain/Character/Character.js';
 import { CharacterRepository } from '../../Contracts/Domain/Character/CharacterRepository.js';
 import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
@@ -28,6 +30,7 @@ type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 type PipelineResultLLMConversationMessage = Omit<LLMConversationMessage, 'id'>;
 type PipelineResultCharacter = Omit<Character, 'id'> | Character;
 type PipelineResultPlace = Omit<Place, 'id'> | Place;
+type PipelineResultChapter = Omit<Chapter, 'id'> | Chapter;
 
 interface PipelineResult {
     readonly updatedStory: Readonly<Story>;
@@ -35,6 +38,7 @@ interface PipelineResult {
     readonly llmConversationMessages: Readonly<PipelineResultLLMConversationMessage>[];
     readonly characters: Readonly<PipelineResultCharacter>[];
     readonly places: Readonly<PipelineResultPlace>[];
+    readonly chapters: Readonly<PipelineResultChapter>[];
 }
 
 /** Runs story operations and saves their results. */
@@ -143,6 +147,7 @@ export class PipelineEngine implements Engine {
         const llmConversationMessages: PipelineResultLLMConversationMessage[] = [];
         const characters: PipelineResultCharacter[] = [];
         const places: PipelineResultPlace[] = [];
+        const chapters: PipelineResultChapter[] = [];
         let updatedStory = story;
 
         for (const operation of this.operations) {
@@ -179,13 +184,24 @@ export class PipelineEngine implements Engine {
                 places.push({ ...place, storyId: story.id });
             }
 
+            for (const chapter of result.chapters ?? []) {
+                chapters.push({ ...chapter, storyId: story.id });
+            }
+
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
 
-        return { updatedStory, outboundMessages, llmConversationMessages, characters, places };
+        return {
+            updatedStory,
+            outboundMessages,
+            llmConversationMessages,
+            characters,
+            places,
+            chapters,
+        };
     }
 
     /** Runs an operation and logs its result or failure. */
@@ -248,6 +264,7 @@ export class PipelineEngine implements Engine {
                     llmConversationMessages,
                     characters,
                     places,
+                    chapters,
                 } = pipelineResult;
                 const storyId = updatedStory.id;
 
@@ -273,6 +290,14 @@ export class PipelineEngine implements Engine {
                 for (const place of places) {
                     if ('id' in place) {
                         await placeRepo.update(place);
+                    }
+                }
+
+                const chapterRepo = await em.getRepository(ChapterRepository);
+                await chapterRepo.create(chapters.filter((chapter) => !('id' in chapter)));
+                for (const chapter of chapters) {
+                    if ('id' in chapter) {
+                        await chapterRepo.update(chapter);
                     }
                 }
 

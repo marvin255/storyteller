@@ -1,3 +1,4 @@
+import type { Chapter } from '../../Contracts/Domain/Chapter/Chapter.js';
 import type { Character } from '../../Contracts/Domain/Character/Character.js';
 import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import type { Place } from '../../Contracts/Domain/Place/Place.js';
@@ -10,6 +11,10 @@ import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbo
 export interface PipelineOperationResult {
     /** Indicates whether the pipeline should stop processing further operations. */
     readonly stopProcessing: boolean;
+    /** Chapters to create (without an ID) or update (with an ID) for the current story. */
+    readonly chapters?: readonly Readonly<
+        Omit<Chapter, 'id' | 'storyId'> | Omit<Chapter, 'storyId'>
+    >[];
     /** Characters to create (without an ID) or update (with an ID) for the current story. */
     readonly characters?: readonly Readonly<
         Omit<Character, 'id' | 'storyId'> | Omit<Character, 'storyId'>

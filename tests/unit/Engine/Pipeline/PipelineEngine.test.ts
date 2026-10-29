@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+import type { Chapter } from '../../../../src/Contracts/Domain/Chapter/Chapter.js';
+import { ChapterRepository } from '../../../../src/Contracts/Domain/Chapter/ChapterRepository.js';
 import type { Character } from '../../../../src/Contracts/Domain/Character/Character.js';
 import { CharacterRepository } from '../../../../src/Contracts/Domain/Character/CharacterRepository.js';
 import type { LLMConversationMessage } from '../../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
@@ -49,6 +51,10 @@ const createOperation = (result: PipelineOperationResult = { stopProcessing: fal
 });
 
 const createRepositories = (story: Story) => ({
+    chapters: {
+        create: jest.fn<ChapterRepository['create']>().mockResolvedValue([]),
+        update: jest.fn<ChapterRepository['update']>().mockResolvedValue(undefined),
+    },
     characters: {
         create: jest.fn<CharacterRepository['create']>().mockResolvedValue([]),
         update: jest.fn<CharacterRepository['update']>().mockResolvedValue(undefined),
@@ -85,6 +91,7 @@ const createRepositories = (story: Story) => ({
 const createRepositoryGetter = (repositories: ReturnType<typeof createRepositories>) =>
     jest.fn(<T>(token: RepositoryToken<T>): Promise<T> => {
         const byToken = new Map<symbol, unknown>([
+            [ChapterRepository, repositories.chapters],
             [CharacterRepository, repositories.characters],
             [LLMConversationMessageRepository, repositories.conversations],
             [LoggedIOMessageRepository, repositories.messages],
@@ -203,6 +210,7 @@ describe('PipelineEngine', () => {
             };
             const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
             const pipelineResult = {
+                chapters: [],
                 characters: [],
                 places: [],
                 outboundMessages: [],
@@ -555,6 +563,7 @@ describe('PipelineEngine', () => {
                     .getEntries()
                     .find((entry) => entry.message === 'Message processing completed');
                 expect(completion?.context['pipelineResult']).toEqual({
+                    chapters: [],
                     characters: [],
                     places: [],
                     updatedStory: h.story,
@@ -570,6 +579,7 @@ describe('PipelineEngine', () => {
                     [LLMConversationMessageRepository],
                     [CharacterRepository],
                     [PlaceRepository],
+                    [ChapterRepository],
                 ]);
                 expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
                 expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith(
@@ -856,6 +866,180 @@ describe('PipelineEngine', () => {
             },
         );
 
+        test.each([false, true])(
+            'creates chapters in bulk and updates existing chapters individually for the current story (stop early: %p)',
+            async (stopProcessing) => {
+                const newChapter = Object.freeze({
+                    name: 'Arrival',
+                    plannedStart: 'A busy port.',
+                    plannedTarget: 'Reach the destination.',
+                });
+                const existingChapter = Object.freeze({ ...newChapter, id: 0, name: 'Journey' });
+                const laterChapter = { ...newChapter, name: 'Revelation' };
+                const last = createOperation({ stopProcessing: false, chapters: [laterChapter] });
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        chapters: [newChapter, existingChapter],
+                    }),
+                    createOperation(),
+                    createOperation({ stopProcessing, chapters: [{ ...existingChapter, id: 12 }] }),
+                    last,
+                ]);
+
+                await h.engine.handle(h.input);
+
+                expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
+                expect(h.transactionRepositories.chapters.create).toHaveBeenCalledTimes(1);
+                expect(h.transactionRepositories.chapters.create).toHaveBeenCalledWith(
+                    (stopProcessing ? [newChapter] : [newChapter, laterChapter]).map((chapter) => ({
+                        ...chapter,
+                        storyId: h.story.id,
+                    })),
+                );
+                expect(h.transactionRepositories.chapters.update.mock.calls).toEqual([
+                    [{ ...existingChapter, storyId: h.story.id }],
+                    [{ ...existingChapter, id: 12, storyId: h.story.id }],
+                ]);
+                expect(h.repositories.chapters.create).not.toHaveBeenCalled();
+                expect(h.repositories.chapters.update).not.toHaveBeenCalled();
+                expect(newChapter).toEqual({
+                    name: 'Arrival',
+                    plannedStart: 'A busy port.',
+                    plannedTarget: 'Reach the destination.',
+                });
+                expect(existingChapter).toEqual({
+                    name: 'Journey',
+                    plannedStart: 'A busy port.',
+                    plannedTarget: 'Reach the destination.',
+                    id: 0,
+                });
+                const completion = h.logger
+                    .getEntries()
+                    .find((entry) => entry.message === 'Message processing completed');
+                expect(completion?.context['pipelineResult']).toEqual(
+                    expect.objectContaining({
+                        chapters: [
+                            newChapter,
+                            existingChapter,
+                            { ...existingChapter, id: 12 },
+                            ...(stopProcessing ? [] : [laterChapter]),
+                        ].map((chapter) => ({ ...chapter, storyId: h.story.id })),
+                    }),
+                );
+            },
+        );
+
+        test('waits for chapter creation and each update before persisting outgoing messages', async () => {
+            const chapter = {
+                name: 'Arrival',
+                plannedStart: 'A busy port.',
+                plannedTarget: 'Reach the destination.',
+            };
+            const h = createHarness([
+                createOperation({
+                    stopProcessing: false,
+                    chapters: [chapter, { ...chapter, id: 1 }, { ...chapter, id: 2 }],
+                }),
+            ]);
+            const createStarted = Promise.withResolvers<undefined>();
+            const created = Promise.withResolvers<Chapter[]>();
+            const firstUpdateStarted = Promise.withResolvers<undefined>();
+            const firstUpdated = Promise.withResolvers<undefined>();
+            const secondUpdateStarted = Promise.withResolvers<undefined>();
+            const secondUpdated = Promise.withResolvers<undefined>();
+            h.transactionRepositories.chapters.create.mockImplementationOnce(() => {
+                createStarted.resolve(undefined);
+                return created.promise;
+            });
+            h.transactionRepositories.chapters.update
+                .mockImplementationOnce(() => {
+                    firstUpdateStarted.resolve(undefined);
+                    return firstUpdated.promise;
+                })
+                .mockImplementationOnce(() => {
+                    secondUpdateStarted.resolve(undefined);
+                    return secondUpdated.promise;
+                });
+
+            const handling = h.engine.handle(h.input);
+            await createStarted.promise;
+            expect(h.transactionRepositories.chapters.update).not.toHaveBeenCalled();
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            created.resolve([]);
+            await firstUpdateStarted.promise;
+            expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(1);
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            firstUpdated.resolve(undefined);
+            await secondUpdateStarted.promise;
+            expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(2);
+            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            secondUpdated.resolve(undefined);
+            await handling;
+
+            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+        });
+
+        test.each(['lookup', 'create', 'update'] as const)(
+            'propagates chapter persistence failures without sending outgoing messages: %s',
+            async (stage) => {
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        chapters: [
+                            {
+                                name: 'Arrival',
+                                plannedStart: 'A busy port.',
+                                plannedTarget: 'Reach the destination.',
+                            },
+                            {
+                                name: 'Journey',
+                                plannedStart: 'An old forest.',
+                                plannedTarget: 'Reach the destination.',
+                                id: 1,
+                            },
+                            {
+                                name: 'Revelation',
+                                plannedStart: 'A ruined castle.',
+                                plannedTarget: 'Reach the destination.',
+                                id: 2,
+                            },
+                        ],
+                        outboundMessages: [{ content: 'Reply.' }],
+                    }),
+                ]);
+                const error = new Error(`Chapter ${stage} failed`);
+                if (stage === 'lookup') {
+                    h.transactionGetRepository
+                        .mockResolvedValueOnce(h.transactionRepositories.stories)
+                        .mockResolvedValueOnce(h.transactionRepositories.messages)
+                        .mockResolvedValueOnce(h.transactionRepositories.conversations)
+                        .mockResolvedValueOnce(h.transactionRepositories.characters)
+                        .mockResolvedValueOnce(h.transactionRepositories.places)
+                        .mockRejectedValueOnce(error);
+                } else {
+                    h.transactionRepositories.chapters[stage].mockRejectedValueOnce(error);
+                }
+
+                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+
+                expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(
+                    stage === 'update' ? 1 : 0,
+                );
+                expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+                expect(h.send).not.toHaveBeenCalled();
+                expect(h.logger.getEntries()).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            level: 'error',
+                            message: 'Pipeline updates failed',
+                            error,
+                        }),
+                    ]),
+                );
+            },
+        );
+
         test('updates the unchanged story and completes all persistence steps when operations produce no output', async () => {
             const h = createHarness();
 
@@ -868,6 +1052,7 @@ describe('PipelineEngine', () => {
                 [LLMConversationMessageRepository],
                 [CharacterRepository],
                 [PlaceRepository],
+                [ChapterRepository],
             ]);
             expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith([]);
@@ -875,6 +1060,8 @@ describe('PipelineEngine', () => {
             expect(h.transactionRepositories.characters.update).not.toHaveBeenCalled();
             expect(h.transactionRepositories.places.create).toHaveBeenCalledWith([]);
             expect(h.transactionRepositories.places.update).not.toHaveBeenCalled();
+            expect(h.transactionRepositories.chapters.create).toHaveBeenCalledWith([]);
+            expect(h.transactionRepositories.chapters.update).not.toHaveBeenCalled();
             expect(h.repositories.conversations.create).not.toHaveBeenCalled();
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(h.story);
@@ -1289,6 +1476,7 @@ describe('PipelineEngine', () => {
                         error,
                         context: expect.objectContaining({
                             pipelineResult: {
+                                chapters: [],
                                 characters: [],
                                 places: [],
                                 outboundMessages: [],

@@ -16,8 +16,8 @@ import { KyselyPlaceRepository } from './Kysely/Place/KyselyPlaceRepository.js';
 import { KyselyStoryRepository } from './Kysely/Story/KyselyStoryRepository.js';
 
 const registerRepositories = (entityManager: KyselyEntityManager) => {
-    entityManager.registerRepository(ChapterRepository, () =>
-        Promise.resolve(new KyselyChapterRepository()),
+    entityManager.registerRepository(ChapterRepository, (db) =>
+        Promise.resolve(new KyselyChapterRepository(db)),
     );
     entityManager.registerRepository(CharacterRepository, (db) =>
         Promise.resolve(new KyselyCharacterRepository(db)),

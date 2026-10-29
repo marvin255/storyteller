@@ -1,0 +1,135 @@
+import { describe, expect, test } from '@jest/globals';
+
+import type { Chapter } from '../../../../../src/Contracts/Domain/Chapter/Chapter.js';
+import { createId } from '../../../../../src/Contracts/Shared/Id.js';
+import { CHAPTER_TABLE } from '../../../../../src/Persistence/Kysely/Chapter/KyselyChapter.js';
+import { KyselyChapterRepository } from '../../../../../src/Persistence/Kysely/Chapter/KyselyChapterRepository.js';
+import { STORY_TABLE } from '../../../../../src/Persistence/Kysely/Story/KyselyStory.js';
+import { createDeleteHelper } from '../../../../helper/Database/createDeleteHelper.js';
+import { createInsertHelper } from '../../../../helper/Database/createInsertHelper.js';
+import { createSelectHelper } from '../../../../helper/Database/createSelectHelper.js';
+import { useTestDatabase } from '../../../../helper/Database/useTestDatabase.js';
+
+describe('KyselyChapterRepository', () => {
+    const database = useTestDatabase();
+    const createInDb = createInsertHelper(database);
+    const selectFromDb = createSelectHelper(database);
+    const deleteFromDb = createDeleteHelper(database);
+    const createStory = () =>
+        createInDb(STORY_TABLE, {
+            contextId: createId('KyselyChapterRepository'),
+            status: 'new',
+        });
+    const createChapter = (storyId: number): Omit<Chapter, 'id'> => ({
+        name: 'Arrival',
+        plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
+        plannedTarget: 'Reach the destination. '.repeat(100),
+        storyId,
+    });
+
+    describe('create', () => {
+        test('stores a batch with generated IDs for the supplied stories', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            const chapters = [
+                createChapter(story.id),
+                { ...createChapter(otherStory.id), name: 'Journey' },
+            ];
+            const original = chapters.map((chapter) => ({ ...chapter }));
+            const repository = new KyselyChapterRepository(database());
+
+            const stored = await repository.create(chapters);
+
+            expect(stored).toEqual(
+                chapters.map((chapter) => ({ ...chapter, id: expect.any(Number) })),
+            );
+            expect(stored[0]?.id).not.toBe(stored[1]?.id);
+            expect(stored.every((chapter) => chapter.id > 0)).toBe(true);
+            for (const chapter of stored) {
+                await expect(selectFromDb(CHAPTER_TABLE, { id: chapter.id })).resolves.toEqual([
+                    chapter,
+                ]);
+            }
+            expect(chapters).toEqual(original);
+        });
+
+        test('returns an empty list without changing existing chapters for an empty batch', async () => {
+            const story = await createStory();
+            const existing = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.create([])).resolves.toEqual([]);
+
+            await expect(selectFromDb(CHAPTER_TABLE, { storyId: story.id })).resolves.toEqual([
+                existing,
+            ]);
+        });
+
+        test('rejects a batch when a chapter refers to a missing story', async () => {
+            const story = await createStory();
+            const removedStory = await createStory();
+            await deleteFromDb(STORY_TABLE, { id: removedStory.id });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(
+                repository.create([createChapter(story.id), createChapter(removedStory.id)]),
+            ).rejects.toMatchObject({ code: '23503' });
+        });
+    });
+
+    describe('update', () => {
+        test('updates one chapter and leaves other chapters unchanged', async () => {
+            const story = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const unrelated = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter: Chapter = {
+                ...stored,
+                name: 'Updated name',
+                plannedStart: 'Updated opening. '.repeat(100),
+                plannedTarget: 'Updated outcome. '.repeat(100),
+            };
+            const original = { ...chapter };
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.update(chapter)).resolves.toBeUndefined();
+
+            await expect(selectFromDb(CHAPTER_TABLE, { id: stored.id })).resolves.toEqual([
+                chapter,
+            ]);
+            await expect(selectFromDb(CHAPTER_TABLE, { id: unrelated.id })).resolves.toEqual([
+                unrelated,
+            ]);
+            expect(chapter).toEqual(original);
+        });
+
+        test('rejects a chapter that does not exist', async () => {
+            const story = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            await deleteFromDb(CHAPTER_TABLE, { id: stored.id });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.update(stored)).rejects.toThrow(
+                `Chapter with ID ${stored.id.toString()} not found`,
+            );
+        });
+
+        test('matches by ID regardless of the supplied story ID', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(
+                repository.update({
+                    ...stored,
+                    name: 'Changed',
+                    storyId: otherStory.id,
+                }),
+            ).resolves.toBeUndefined();
+
+            await expect(selectFromDb(CHAPTER_TABLE, { id: stored.id })).resolves.toEqual([
+                { ...stored, name: 'Changed' },
+            ]);
+        });
+    });
+});
