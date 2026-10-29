@@ -169,24 +169,14 @@ export class PipelineEngine implements Engine {
                 });
             }
 
-            for (const message of result.llmConversationMessages ?? []) {
-                llmConversationMessages.push({
-                    ...message,
-                    storyId: story.id,
-                });
-            }
-
-            for (const character of result.characters ?? []) {
-                characters.push({ ...character, storyId: story.id });
-            }
-
-            for (const place of result.places ?? []) {
-                places.push({ ...place, storyId: story.id });
-            }
-
-            for (const chapter of result.chapters ?? []) {
-                chapters.push({ ...chapter, storyId: story.id });
-            }
+            this.collectStoryEntities(
+                llmConversationMessages,
+                result.llmConversationMessages,
+                story.id,
+            );
+            this.collectStoryEntities(characters, result.characters, story.id);
+            this.collectStoryEntities(places, result.places, story.id);
+            this.collectStoryEntities(chapters, result.chapters, story.id);
 
             if (result.stopProcessing) {
                 logger.info('Pipeline stopped');
@@ -202,6 +192,17 @@ export class PipelineEngine implements Engine {
             places,
             chapters,
         };
+    }
+
+    /** Appends operation results with the current story ID without changing the originals. */
+    private collectStoryEntities<T>(
+        target: (T & { storyId: Story['id'] })[],
+        entities: readonly T[] | undefined,
+        storyId: Story['id'],
+    ): void {
+        for (const entity of entities ?? []) {
+            target.push({ ...entity, storyId });
+        }
     }
 
     /** Runs an operation and logs its result or failure. */
@@ -278,34 +279,35 @@ export class PipelineEngine implements Engine {
                 await conversationRepo.create(llmConversationMessages);
 
                 const characterRepo = await em.getRepository(CharacterRepository);
-                await characterRepo.create(characters.filter((character) => !('id' in character)));
-                for (const character of characters) {
-                    if ('id' in character) {
-                        await characterRepo.update(character);
-                    }
-                }
+                await this.persistEntities<Character>(characters, characterRepo);
 
                 const placeRepo = await em.getRepository(PlaceRepository);
-                await placeRepo.create(places.filter((place) => !('id' in place)));
-                for (const place of places) {
-                    if ('id' in place) {
-                        await placeRepo.update(place);
-                    }
-                }
+                await this.persistEntities<Place>(places, placeRepo);
 
                 const chapterRepo = await em.getRepository(ChapterRepository);
-                await chapterRepo.create(chapters.filter((chapter) => !('id' in chapter)));
-                for (const chapter of chapters) {
-                    if ('id' in chapter) {
-                        await chapterRepo.update(chapter);
-                    }
-                }
+                await this.persistEntities<Chapter>(chapters, chapterRepo);
 
                 return messageRepo.persistOutbound(outboundMessages, { storyId });
             });
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
             throw error;
+        }
+    }
+
+    /** Creates new entities in bulk, then updates existing entities in order. */
+    private async persistEntities<T extends { id: number }>(
+        entities: readonly Readonly<Omit<T, 'id'> | T>[],
+        repository: {
+            create(entities: Readonly<Omit<T, 'id'>>[]): Promise<T[]>;
+            update(entity: Readonly<T>): Promise<void>;
+        },
+    ): Promise<void> {
+        await repository.create(entities.filter((entity) => !('id' in entity)));
+
+        const existingEntities = entities.filter((entity): entity is Readonly<T> => 'id' in entity);
+        for (const entity of existingEntities) {
+            await repository.update(entity);
         }
     }
 
