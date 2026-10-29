@@ -1,8 +1,10 @@
 import type { ApplicationConfig } from '../Contracts/Config/ApplicationConfig.js';
+import { CharacterRepository } from '../Contracts/Domain/Character/CharacterRepository.js';
 import { LLMConversationMessageRepository } from '../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
 import { LoggedIOMessageRepository } from '../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import { StoryRepository } from '../Contracts/Domain/Story/StoryRepository.js';
 import type { EntityManager } from '../Contracts/Persistence/EntityManager.js';
+import { KyselyCharacterRepository } from './Kysely/Character/KyselyCharacterRepository.js';
 import { createKysely } from './Kysely/createKysely.js';
 import { KyselyEntityManager } from './Kysely/KyselyEntityManager.js';
 import { KyselyLLMConversationMessageRepository } from './Kysely/LLMConversationMessage/KyselyLLMConversationMessageRepository.js';
@@ -10,6 +12,9 @@ import { KyselyLoggedIOMessageRepository } from './Kysely/LoggedIOMessage/Kysely
 import { KyselyStoryRepository } from './Kysely/Story/KyselyStoryRepository.js';
 
 const registerRepositories = (entityManager: KyselyEntityManager) => {
+    entityManager.registerRepository(CharacterRepository, () =>
+        Promise.resolve(new KyselyCharacterRepository()),
+    );
     entityManager.registerRepository(LLMConversationMessageRepository, (db) =>
         Promise.resolve(new KyselyLLMConversationMessageRepository(db)),
     );
