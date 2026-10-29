@@ -257,41 +257,52 @@ export class PipelineEngine implements Engine {
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         try {
-            return await this.entityManager.runInTransaction(async (em) => {
-                const {
-                    updatedStory,
-                    outboundMessages,
-                    llmConversationMessages,
-                    characters,
-                    places,
-                    chapters,
-                } = pipelineResult;
-                const storyId = updatedStory.id;
-
-                const storyRepo = await em.getRepository(StoryRepository);
-                await storyRepo.update(updatedStory);
-
-                const messageRepo = await em.getRepository(LoggedIOMessageRepository);
-                await messageRepo.markAllHandled(incomingMessages, { storyId });
-
-                const conversationRepo = await em.getRepository(LLMConversationMessageRepository);
-                await conversationRepo.create(llmConversationMessages);
-
-                const characterRepo = await em.getRepository(CharacterRepository);
-                await this.persistEntities<Character>(characters, characterRepo);
-
-                const placeRepo = await em.getRepository(PlaceRepository);
-                await this.persistEntities<Place>(places, placeRepo);
-
-                const chapterRepo = await em.getRepository(ChapterRepository);
-                await this.persistEntities<Chapter>(chapters, chapterRepo);
-
-                return messageRepo.persistOutbound(outboundMessages, { storyId });
-            });
+            return await this.entityManager.runInTransaction((em) =>
+                this.persistPipelineResultsInTransaction(em, incomingMessages, pipelineResult),
+            );
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
             throw error;
         }
+    }
+
+    /** Writes pipeline results using the transaction's repositories. */
+    private async persistPipelineResultsInTransaction(
+        entityManager: EntityManager,
+        incomingMessages: LoggedIOMessage[],
+        pipelineResult: PipelineResult,
+    ): Promise<LoggedIOMessage[]> {
+        const {
+            updatedStory,
+            outboundMessages,
+            llmConversationMessages,
+            characters,
+            places,
+            chapters,
+        } = pipelineResult;
+        const storyId = updatedStory.id;
+
+        const storyRepo = await entityManager.getRepository(StoryRepository);
+        await storyRepo.update(updatedStory);
+
+        const messageRepo = await entityManager.getRepository(LoggedIOMessageRepository);
+        await messageRepo.markAllHandled(incomingMessages, { storyId });
+
+        const conversationRepo = await entityManager.getRepository(
+            LLMConversationMessageRepository,
+        );
+        await conversationRepo.create(llmConversationMessages);
+
+        const characterRepo = await entityManager.getRepository(CharacterRepository);
+        await this.persistEntities<Character>(characters, characterRepo);
+
+        const placeRepo = await entityManager.getRepository(PlaceRepository);
+        await this.persistEntities<Place>(places, placeRepo);
+
+        const chapterRepo = await entityManager.getRepository(ChapterRepository);
+        await this.persistEntities<Chapter>(chapters, chapterRepo);
+
+        return messageRepo.persistOutbound(outboundMessages, { storyId });
     }
 
     /** Creates new entities in bulk, then updates existing entities in order. */
