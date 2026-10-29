@@ -28,17 +28,15 @@ type IncomingData = IOMessageInbound | IOMessageInbound[];
 
 type PipelineResultOutboundMessage = Omit<IOMessageOutbound, 'messageLocalId'>;
 type PipelineResultLLMConversationMessage = Omit<LLMConversationMessage, 'id'>;
-type PipelineResultCharacter = Omit<Character, 'id'> | Character;
-type PipelineResultPlace = Omit<Place, 'id'> | Place;
-type PipelineResultChapter = Omit<Chapter, 'id'> | Chapter;
+type EntityChange<T> = Readonly<Omit<T, 'id'> | T>;
 
 interface PipelineResult {
-    readonly updatedStory: Readonly<Story>;
+    updatedStory: Readonly<Story>;
     readonly outboundMessages: Readonly<PipelineResultOutboundMessage>[];
     readonly llmConversationMessages: Readonly<PipelineResultLLMConversationMessage>[];
-    readonly characters: Readonly<PipelineResultCharacter>[];
-    readonly places: Readonly<PipelineResultPlace>[];
-    readonly chapters: Readonly<PipelineResultChapter>[];
+    readonly characters: EntityChange<Character>[];
+    readonly places: EntityChange<Place>[];
+    readonly chapters: EntityChange<Chapter>[];
 }
 
 /** Runs story operations and saves their results. */
@@ -61,13 +59,13 @@ export class PipelineEngine implements Engine {
         const messages = await this.sanitizeAndPersistIncomingMessages(message, logger);
         if (messages.length === 0) {
             logger.warn('No messages found to process', { message });
-            return Promise.resolve();
+            return;
         }
 
         const contextId = this.getContextIdFromMessages(messages);
         if (!contextId) {
             logger.warn('No context ID found in messages', { message });
-            return Promise.resolve();
+            return;
         }
         logger = logger.child({ contextId });
 
@@ -94,7 +92,7 @@ export class PipelineEngine implements Engine {
             logger.error('Failed to persist messages', error, { message });
             throw error;
         }
-        return Promise.resolve(messages);
+        return messages;
     }
 
     /** Saves inbound messages and returns those not yet handled. */
@@ -113,7 +111,7 @@ export class PipelineEngine implements Engine {
             }
             return !message.isHandled && message.type === 'inbound';
         });
-        return Promise.resolve(unhandledInboundMessages);
+        return unhandledInboundMessages;
     }
 
     /** Reads the first message's context ID. */
@@ -143,55 +141,56 @@ export class PipelineEngine implements Engine {
         messages: LoggedIOMessage[],
         logger: Logger,
     ): Promise<PipelineResult> {
-        const outboundMessages: PipelineResultOutboundMessage[] = [];
-        const llmConversationMessages: PipelineResultLLMConversationMessage[] = [];
-        const characters: PipelineResultCharacter[] = [];
-        const places: PipelineResultPlace[] = [];
-        const chapters: PipelineResultChapter[] = [];
-        let updatedStory = story;
+        const pipelineResult: PipelineResult = {
+            updatedStory: story,
+            outboundMessages: [],
+            llmConversationMessages: [],
+            characters: [],
+            places: [],
+            chapters: [],
+        };
 
         for (const operation of this.operations) {
-            const result = await this.runPipelineOperation(
+            const operationResult = await this.runPipelineOperation(
                 operation,
-                updatedStory,
+                pipelineResult.updatedStory,
                 messages,
                 logger,
             );
 
-            if (result.storyChanges) {
-                updatedStory = { ...updatedStory, ...result.storyChanges };
-            }
+            this.mergeOperationResult(pipelineResult, operationResult);
 
-            for (const message of result.outboundMessages ?? []) {
-                outboundMessages.push({
-                    ...message,
-                    contextId: story.contextId,
-                });
-            }
-
-            this.collectStoryEntities(
-                llmConversationMessages,
-                result.llmConversationMessages,
-                story.id,
-            );
-            this.collectStoryEntities(characters, result.characters, story.id);
-            this.collectStoryEntities(places, result.places, story.id);
-            this.collectStoryEntities(chapters, result.chapters, story.id);
-
-            if (result.stopProcessing) {
+            if (operationResult.stopProcessing) {
                 logger.info('Pipeline stopped');
                 break;
             }
         }
 
-        return {
-            updatedStory,
-            outboundMessages,
-            llmConversationMessages,
-            characters,
-            places,
-            chapters,
-        };
+        return pipelineResult;
+    }
+
+    /** Merges an operation's story changes, messages, and entities into the accumulated result. */
+    private mergeOperationResult(
+        pipelineResult: PipelineResult,
+        operationResult: PipelineOperationResult,
+    ): void {
+        const story = pipelineResult.updatedStory;
+        if (operationResult.storyChanges) {
+            pipelineResult.updatedStory = { ...story, ...operationResult.storyChanges };
+        }
+
+        for (const message of operationResult.outboundMessages ?? []) {
+            pipelineResult.outboundMessages.push({ ...message, contextId: story.contextId });
+        }
+
+        this.collectStoryEntities(
+            pipelineResult.llmConversationMessages,
+            operationResult.llmConversationMessages,
+            story.id,
+        );
+        this.collectStoryEntities(pipelineResult.characters, operationResult.characters, story.id);
+        this.collectStoryEntities(pipelineResult.places, operationResult.places, story.id);
+        this.collectStoryEntities(pipelineResult.chapters, operationResult.chapters, story.id);
     }
 
     /** Appends operation results with the current story ID without changing the originals. */
@@ -297,7 +296,7 @@ export class PipelineEngine implements Engine {
 
     /** Creates new entities in bulk, then updates existing entities in order. */
     private async persistEntities<T extends { id: number }>(
-        entities: readonly Readonly<Omit<T, 'id'> | T>[],
+        entities: readonly EntityChange<T>[],
         repository: {
             create(entities: Readonly<Omit<T, 'id'>>[]): Promise<T[]>;
             update(entity: Readonly<T>): Promise<void>;
