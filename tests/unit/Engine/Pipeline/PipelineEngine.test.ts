@@ -107,7 +107,12 @@ const createRepositoryGetter = (repositories: ReturnType<typeof createRepositori
 const createHarness = (operations = [createOperation()]) => {
     const input = createMessage();
     const incoming = [createLoggedMessage()];
-    const story: Story = { id: 42, contextId: input.contextId, status: 'new' };
+    const story: Story = {
+        id: 42,
+        contextId: input.contextId,
+        status: 'new',
+        currentChapterId: null,
+    };
     const repositories = createRepositories(story);
     const transactionRepositories = createRepositories(story);
     const getRepository = createRepositoryGetter(repositories);

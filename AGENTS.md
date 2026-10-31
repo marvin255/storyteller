@@ -7,9 +7,7 @@
 - Jest
 - ESLint and Prettier
 - Source code lives in `src/`.
-- Unit tests live in `tests/unit/`.
-- Integration tests live in `tests/integration/`.
-- Shared test helpers live in `tests/helper/`.
+- Tests live in `tests/`.
 - Compiled output is written to `dist/`.
 
 ## Commands
@@ -64,11 +62,15 @@
 
 ## Code conventions
 
+### Coding
+
+- Prefer simplicity and readability.
+
 ### Contracts and implementations
 
 - Contracts, interfaces, and shared data types live under `src/Contracts/`.
 - Concrete implementations live outside `src/Contracts/`.
-- Keep public contracts small and UI-agnostic; put channel-specific behavior in implementation modules.
+- Keep public contracts small and UI-agnostic; put specific behavior in implementation modules.
 
 ### TypeScript
 
@@ -86,6 +88,9 @@
 
 ### Testing
 
+- Unit tests live in `tests/unit/`.
+- Integration tests live in `tests/integration/`.
+- Shared test helpers live in `tests/helper/`.
 - Do not create tests of any kind for migrations (`src/Migrates/*.ts`).
 - For Kysely repositories (`src/Persistence/Kysely/**/*Repository.ts`), create integration tests only; do not create unit tests.
 - Use `useTestDatabase()` for per-test rollback. Repositories owning transactions need committed fixtures, scoped cleanup, and connection disposal.

@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { Story } from '../../../../../src/Contracts/Domain/Story/Story.js';
 import type { StoryStatus } from '../../../../../src/Contracts/Domain/Story/StoryStatus.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
+import { CHAPTER_TABLE } from '../../../../../src/Persistence/Kysely/Chapter/KyselyChapter.js';
 import type { KyselyDatabase } from '../../../../../src/Persistence/Kysely/KyselyDatabase.js';
 import { STORY_TABLE } from '../../../../../src/Persistence/Kysely/Story/KyselyStory.js';
 import { KyselyStoryRepository } from '../../../../../src/Persistence/Kysely/Story/KyselyStoryRepository.js';
@@ -30,6 +31,15 @@ describe('KyselyStoryRepository', () => {
 
     const cleanUpStories = async () => {
         for (const contextId of Object.values(contextIds)) {
+            const stories = await selectFromDb(STORY_TABLE, { contextId });
+            for (const story of stories) {
+                await db
+                    .updateTable(STORY_TABLE)
+                    .set({ currentChapterId: null })
+                    .where('id', '=', story.id)
+                    .execute();
+                await deleteFromDb(CHAPTER_TABLE, { storyId: story.id });
+            }
             await deleteFromDb(STORY_TABLE, { contextId });
         }
     };
@@ -42,6 +52,43 @@ describe('KyselyStoryRepository', () => {
     });
 
     describe('update', () => {
+        test('sets, changes, and clears the current chapter only for the requested story', async () => {
+            const repository = new KyselyStoryRepository(database());
+            const story = await repository.findOrCreateActiveStoryForContextId(contextIds.matching);
+            const unrelated = await createInDb(STORY_TABLE, {
+                contextId: contextIds.other,
+                status: 'new',
+            });
+            const firstChapter = await createInDb(CHAPTER_TABLE, {
+                name: 'Opening',
+                plannedStart: 'Begin the adventure',
+                plannedTarget: 'Leave the village',
+                storyId: story.id,
+            });
+            const secondChapter = await createInDb(CHAPTER_TABLE, {
+                name: 'Journey',
+                plannedStart: 'Enter the forest',
+                plannedTarget: 'Reach the city',
+                storyId: story.id,
+            });
+
+            for (const currentChapterId of [firstChapter.id, secondChapter.id, null]) {
+                const updated: Story = { ...story, currentChapterId };
+
+                await repository.update(updated);
+
+                await expect(selectFromDb(STORY_TABLE, { id: story.id })).resolves.toEqual([
+                    updated,
+                ]);
+                await expect(
+                    repository.findOrCreateActiveStoryForContextId(contextIds.matching),
+                ).resolves.toEqual(updated);
+                await expect(selectFromDb(STORY_TABLE, { id: unrelated.id })).resolves.toEqual([
+                    unrelated,
+                ]);
+            }
+        });
+
         test.each<StoryStatus>(['new', 'in-progress', 'closed'])(
             'persists the %s status only for the requested story ID',
             async (status) => {
@@ -149,6 +196,7 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                currentChapterId: null,
             });
             expect(story.id).toBeGreaterThan(0);
             await expect(
@@ -172,6 +220,7 @@ describe('KyselyStoryRepository', () => {
                     id: inserted.id,
                     contextId: contextIds.matching,
                     status,
+                    currentChapterId: null,
                 });
                 await expect(
                     selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
@@ -193,6 +242,7 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                currentChapterId: null,
             });
             expect(story.id).not.toBe(closed.id);
             await expect(
@@ -214,6 +264,7 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                currentChapterId: null,
             });
             expect(story.id).not.toBe(unrelated.id);
             await expect(
@@ -243,6 +294,7 @@ describe('KyselyStoryRepository', () => {
                 id: inserted.id,
                 contextId: contextIds.matching,
                 status: 'in-progress',
+                currentChapterId: null,
             });
         });
 

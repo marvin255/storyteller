@@ -16,6 +16,7 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
         id: kyselyStory.id,
         contextId: createId(kyselyStory.contextId),
         status: kyselyStory.status,
+        currentChapterId: kyselyStory.currentChapterId,
     };
 };
 
@@ -28,7 +29,11 @@ export class KyselyStoryRepository implements StoryRepository {
     async update(story: Story): Promise<void> {
         const result = await this.db
             .updateTable(STORY_TABLE)
-            .set({ contextId: story.contextId, status: story.status })
+            .set({
+                contextId: story.contextId,
+                status: story.status,
+                currentChapterId: story.currentChapterId,
+            })
             .where('id', '=', story.id)
             .executeTakeFirst();
 

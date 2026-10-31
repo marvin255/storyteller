@@ -11,4 +11,6 @@ export interface Story {
     contextId: Id;
     /** Current status of the story. */
     status: StoryStatus;
+    /** Current chapter ID, or null when no chapter is selected. */
+    currentChapterId: number | null;
 }
