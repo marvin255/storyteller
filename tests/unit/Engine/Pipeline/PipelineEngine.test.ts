@@ -17,6 +17,7 @@ import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMes
 import type { EntityManager } from '../../../../src/Contracts/Persistence/EntityManager.js';
 import type { RepositoryToken } from '../../../../src/Contracts/Persistence/RepositoryToken.js';
 import { createId, type Id } from '../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import type { PipelineOperation } from '../../../../src/Engine/Pipeline/PipelineOperation.js';
 import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
 import type { sanitizeMessageArray as SanitizeMessageArray } from '../../../../src/Engine/sanitizeMessageArray.js';
@@ -34,6 +35,7 @@ const createMessage = (name = 'one'): IOMessageInbound => ({
     contextId: createId('context-one'),
     userId: createId('user-one'),
     content: `Input ${name}`,
+    locale: createLocale('en'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 

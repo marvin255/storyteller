@@ -3,6 +3,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import type { IOChannelSender } from '../../../src/Contracts/IOChannel/IOChannelSender.js';
 import type { IOMessageInbound } from '../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import { createId, type Id } from '../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../src/Contracts/Shared/Locale.js';
 import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 
 const createMessage = (messageContextId: string): IOMessageInbound => ({
@@ -10,6 +11,7 @@ const createMessage = (messageContextId: string): IOMessageInbound => ({
     contextId: createId(`context-${messageContextId}`),
     userId: createId(`user-${messageContextId}`),
     content: `Input ${messageContextId}`,
+    locale: createLocale('en'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 

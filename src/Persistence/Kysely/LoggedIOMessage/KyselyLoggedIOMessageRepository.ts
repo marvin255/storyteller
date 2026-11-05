@@ -5,6 +5,7 @@ import type { LoggedIOMessageRepository } from '../../../Contracts/Domain/Logged
 import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../Contracts/Shared/Id.js';
+import { createLocale } from '../../../Contracts/Shared/Locale.js';
 import type { KyselyDatabase } from '../KyselyDatabase.js';
 import {
     type KyselyLoggedIOMessage,
@@ -19,6 +20,7 @@ const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage 
     contextId: createId(message.contextId),
     userId: message.userId === null ? null : createId(message.userId),
     content: message.content,
+    locale: message.locale === null ? null : createLocale(message.locale),
     createdAt: message.createdAt,
     storyId: message.storyId,
     isHandled: message.isHandled,
@@ -52,6 +54,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             contextId: message.contextId,
             userId: message.userId,
             content: message.content,
+            locale: message.locale,
             createdAt: message.createdAt,
             storyId: null,
             type: 'inbound',
@@ -101,6 +104,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             ({ contextId, content }) => ({
                 contextId,
                 content,
+                locale: null,
                 createdAt,
                 messageContextId: null,
                 userId: null,

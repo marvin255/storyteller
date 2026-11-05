@@ -3,6 +3,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import type { IOMessageInbound } from '../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import type { Logger } from '../../../src/Contracts/Logger/Logger.js';
 import { createId } from '../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../src/Contracts/Shared/Locale.js';
 import { sanitizeMessageArray } from '../../../src/Engine/sanitizeMessageArray.js';
 
 const createMessage = (
@@ -14,6 +15,7 @@ const createMessage = (
     contextId: createId(contextId),
     userId: createId('user-one'),
     content: `Message ${messageContextId}`,
+    locale: createLocale('en'),
     createdAt: new Date(createdAt),
 });
 
@@ -29,6 +31,7 @@ describe('sanitizeMessageArray', () => {
             contextId: createId('session-one'),
             userId: createId('user-one'),
             content: 'Incoming message.',
+            locale: createLocale('en'),
             createdAt: new Date('2026-01-01T00:00:00Z'),
         };
 

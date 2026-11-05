@@ -1,6 +1,7 @@
 import type { IOMessageInbound } from '../../IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { createId, type Id } from '../../Shared/Id.js';
+import type { Locale } from '../../Shared/Locale.js';
 import type { Story } from '../Story/Story.js';
 
 /** A persisted message with an optional story and engine processing state. */
@@ -19,6 +20,8 @@ export interface LoggedIOMessage {
     type: 'inbound' | 'outbound';
     /** Message content. */
     content: string;
+    /** Message locale, or null if unknown. */
+    locale: Locale | null;
     /** Whether the engine has finished processing the message. */
     isHandled: boolean;
     /** Original message creation time. */
@@ -41,11 +44,16 @@ export function convertToIOMessageInbound(message: LoggedIOMessage): IOMessageIn
         throw new Error(`Cannot convert to IOMessageInbound: userId is null`);
     }
 
+    if (message.locale === null) {
+        throw new Error(`Cannot convert to IOMessageInbound: locale is null`);
+    }
+
     return {
         messageContextId: message.messageContextId,
         contextId: message.contextId,
         userId: message.userId,
         content: message.content,
+        locale: message.locale,
         createdAt: message.createdAt,
     };
 }

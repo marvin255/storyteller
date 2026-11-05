@@ -1,4 +1,5 @@
 import type { Id } from '../Shared/Id.js';
+import type { Locale } from '../Shared/Locale.js';
 
 /** A message received by the engine. */
 export interface IOMessageInbound {
@@ -10,6 +11,8 @@ export interface IOMessageInbound {
     userId: Id;
     /** Message text. */
     content: string;
+    /** Message locale. */
+    locale: Locale;
     /** When the message was created. */
     createdAt: Date;
 }

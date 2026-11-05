@@ -5,6 +5,7 @@ import type { Story } from '../../../../../src/Contracts/Domain/Story/Story.js';
 import type { IOMessageInbound } from '../../../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../../src/Contracts/Shared/Locale.js';
 import { LOGGED_IO_MESSAGE_TABLE } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessage.js';
 import { KyselyLoggedIOMessageRepository } from '../../../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
 import { STORY_TABLE } from '../../../../../src/Persistence/Kysely/Story/KyselyStory.js';
@@ -29,6 +30,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         contextId: contextIds.matching,
         userId: createId('user-456'),
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
+        locale: createLocale('cs-CZ'),
         createdAt: new Date('2026-01-01T00:00:00Z'),
     } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'isHandled'>;
     const inboundMessage = {
@@ -68,6 +70,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         id: expect.any(Number),
                         contextId: message.contextId,
                         content: message.content,
+                        locale: null,
                         type: 'outbound',
                         messageContextId: null,
                         userId: null,
@@ -114,6 +117,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     expect(logged).toEqual(
                         messages.map((item) => ({
                             ...item,
+                            locale: null,
                             id: expect.any(Number),
                             createdAt: expect.any(Date),
                             messageContextId: null,
@@ -163,6 +167,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     id: expect.any(Number),
                     contextId: item.contextId,
                     content: item.content,
+                    locale: null,
                     type: 'outbound',
                     messageContextId: null,
                     userId: null,
@@ -245,6 +250,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             contextId: inboundMessage.contextId,
             userId: inboundMessage.userId,
             content: inboundMessage.content,
+            locale: inboundMessage.locale,
             createdAt: inboundMessage.createdAt,
         };
 
@@ -278,12 +284,14 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 ...message,
                 messageContextId: createId('earlier-message'),
                 content: 'Earlier message.',
+                locale: createLocale('de-DE'),
                 createdAt: new Date('2025-12-31T23:59:59.678Z'),
             };
             const duplicate = {
                 ...message,
                 userId: createId('changed-user'),
                 content: 'Duplicate content.',
+                locale: createLocale('fr-FR'),
                 createdAt: new Date('2025-01-01T00:00:00Z'),
             };
             const repository = new KyselyLoggedIOMessageRepository(database());
@@ -923,6 +931,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         messageContextId: createId(removed.messageContextId),
                         contextId: inboundMessage.contextId,
                         userId: inboundMessage.userId,
+                        locale: inboundMessage.locale,
                     },
                     { storyId: row.id },
                 ),
@@ -970,6 +979,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             });
             const messages: LoggedIOMessage[] = [first, second].map((message) => ({
                 ...message,
+                locale: createLocale(message.locale),
                 contextId: inboundMessage.contextId,
                 userId: inboundMessage.userId,
                 messageContextId: null,
@@ -1038,6 +1048,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const updates = updatesByFields[fields];
                 const messages = [first, second].map((message) => ({
                     ...message,
+                    locale: createLocale(message.locale),
                     messageContextId: createId(message.messageContextId),
                     contextId: createId(message.contextId),
                     userId: createId(message.userId),
@@ -1092,6 +1103,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 });
                 const logs = [inbound, outbound].map((message) => ({
                     ...message,
+                    locale: createLocale(message.locale),
                     messageContextId: createId(message.messageContextId),
                     contextId: createId(message.contextId),
                     userId: createId(message.userId),

@@ -10,6 +10,7 @@ export interface LoggedIOMessageTable {
     contextId: string;
     userId: string | null;
     content: string;
+    locale: string | null;
     createdAt: Date;
     storyId: number | null;
     isHandled: boolean;

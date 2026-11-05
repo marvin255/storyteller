@@ -6,6 +6,7 @@ import {
     type LoggedIOMessage,
 } from '../../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { createId } from '../../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../../src/Contracts/Shared/Locale.js';
 
 const createMessage = (type: LoggedIOMessage['type']): LoggedIOMessage => ({
     id: 42,
@@ -15,6 +16,7 @@ const createMessage = (type: LoggedIOMessage['type']): LoggedIOMessage => ({
     storyId: null,
     type,
     content: 'A message.\nPříběh.',
+    locale: createLocale('cs-CZ'),
     isHandled: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
@@ -31,6 +33,7 @@ describe('convertToIOMessageInbound', () => {
             contextId: message.contextId,
             userId: message.userId,
             content: message.content,
+            locale: message.locale,
             createdAt: message.createdAt,
         });
         expect(converted).not.toBe(message);
@@ -66,11 +69,24 @@ describe('convertToIOMessageInbound', () => {
             convertToIOMessageInbound({ ...createMessage('inbound'), content: '' }).content,
         ).toBe('');
     });
+
+    test('rejects a missing locale', () => {
+        const message = { ...createMessage('inbound'), locale: null };
+
+        expect(() => convertToIOMessageInbound(message)).toThrow(
+            'Cannot convert to IOMessageInbound: locale is null',
+        );
+    });
 });
 
 describe('convertToIOMessageOutbound', () => {
     test('uses the row ID as messageLocalId and returns only outbound fields', () => {
-        const message = { ...createMessage('outbound'), messageContextId: null, userId: null };
+        const message = {
+            ...createMessage('outbound'),
+            messageContextId: null,
+            userId: null,
+            locale: null,
+        };
         const original = { ...message };
 
         const converted = convertToIOMessageOutbound(message);

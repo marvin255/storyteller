@@ -7,6 +7,7 @@ import type { Engine } from '../../../../src/Contracts/Engine/Engine.js';
 import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import { IOChannelConsole } from '../../../../src/IOChannel/Console/IOChannelConsole.js';
 
 type LineHandler = (line: string) => void;
@@ -100,8 +101,35 @@ describe('IOChannelConsole', () => {
             contextId,
             userId,
             content: 'create a quiet forest scene',
+            locale: createLocale('en'),
             createdAt: expect.any(Date),
         });
+    });
+
+    test('forwards the configured locale to the engine', () => {
+        const engine = createEngine();
+        const readlineInstance = createReadlineMock();
+        jest.spyOn(readline, 'createInterface').mockReturnValue(
+            readlineInstance as unknown as readline.Interface,
+        );
+        const locale = createLocale('cs-CZ');
+        const channel = new IOChannelConsole(
+            new PassThrough(),
+            createOutput(),
+            channelId,
+            userId,
+            contextId,
+            locale,
+        );
+        channel.attachEngine(engine);
+        const [, lineHandler] = readlineInstance.on.mock.calls[0] ?? [];
+        if (lineHandler === undefined) {
+            throw new Error('Expected a line handler');
+        }
+
+        lineHandler('Ahoj');
+
+        expect(getHandledMessage(engine).locale).toBe(locale);
     });
 
     test('treats invalid slash commands as regular input', () => {

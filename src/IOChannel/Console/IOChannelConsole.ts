@@ -7,6 +7,7 @@ import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.
 import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
+import { createLocale, type Locale } from '../../Contracts/Shared/Locale.js';
 
 type IOChannelConsoleCommand = Readonly<{
     isApplicable: (line: string) => boolean;
@@ -43,6 +44,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         private readonly channelId: Id = createId('storyteller'),
         private userId: Id = createId('console-user'),
         private contextId: Id = createId('story'),
+        private readonly locale: Locale = createLocale('en'),
     ) {}
 
     attachEngine(engine: Engine): void {
@@ -87,6 +89,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
             contextId: this.contextId,
             userId: this.userId,
             content: message,
+            locale: this.locale,
             createdAt: new Date(),
         };
     }
