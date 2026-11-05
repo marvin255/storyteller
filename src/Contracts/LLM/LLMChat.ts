@@ -8,9 +8,9 @@ export interface LLMChatConfig {
     /** The client used to generate assistant responses. */
     readonly client: LLMClient;
     /** Optional instructions supplied to the language model. */
-    readonly instructions?: string;
+    readonly instructions?: string | undefined | null;
     /** Optionally loads existing conversation messages. */
-    readonly messageProvider?: () => Promise<Readonly<LLMMessage>[]>;
+    readonly messageProvider?: (() => Promise<Readonly<LLMMessage>[]>) | undefined | null;
 }
 
 /**

@@ -95,6 +95,7 @@
 - For Kysely repositories (`src/Persistence/Kysely/**/*Repository.ts`), create integration tests only; do not create unit tests.
 - Use `useTestDatabase()` for per-test rollback. Repositories owning transactions need committed fixtures, scoped cleanup, and connection disposal.
 - Reuse `tests/helper/` utilities: `createInsertHelper`, `createSelectHelper`, `createDeleteHelper`, and `createTestLogger`.
+- Group all tests by a related method name.
 
 ## Guardrails
 
