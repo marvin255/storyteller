@@ -7,6 +7,12 @@ export interface LLMConversationMessageRepository {
     create(
         messages: Omit<LLMConversationMessage, 'id'> | Omit<LLMConversationMessage, 'id'>[],
     ): Promise<LLMConversationMessage[]>;
+
+    /** Returns messages matching the story and conversation type, oldest first (then by ID), or an empty list. */
+    getMessagesByStoryAndType(
+        storyId: LLMConversationMessage['storyId'],
+        conversationType: string,
+    ): Promise<LLMConversationMessage[]>;
 }
 
 /** A unique token used to retrieve the conversation repository from the EntityManager. */

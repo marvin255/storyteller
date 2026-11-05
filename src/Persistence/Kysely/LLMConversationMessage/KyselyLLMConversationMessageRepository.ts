@@ -33,4 +33,18 @@ export class KyselyLLMConversationMessageRepository implements LLMConversationMe
             .returningAll()
             .execute();
     }
+
+    async getMessagesByStoryAndType(
+        storyId: LLMConversationMessage['storyId'],
+        conversationType: string,
+    ): Promise<LLMConversationMessage[]> {
+        return this.db
+            .selectFrom(LLM_CONVERSATION_MESSAGE_TABLE)
+            .selectAll()
+            .where('storyId', '=', storyId)
+            .where('conversationType', '=', conversationType)
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .execute();
+    }
 }

@@ -102,4 +102,71 @@ describe('KyselyLLMConversationMessageRepository', () => {
             });
         });
     });
+
+    describe('getMessagesByStoryAndType', () => {
+        test('returns only messages matching both the story and the exact conversation type', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            const expected = await createInDb(
+                LLM_CONVERSATION_MESSAGE_TABLE,
+                createMessage(story.id),
+            );
+            await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, createMessage(otherStory.id));
+            for (const conversationType of ['summary', 'Narration', 'narration-extra']) {
+                await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, {
+                    ...createMessage(story.id),
+                    conversationType,
+                });
+            }
+            const repository = new KyselyLLMConversationMessageRepository(database());
+
+            await expect(
+                repository.getMessagesByStoryAndType(story.id, 'narration'),
+            ).resolves.toEqual([expected]);
+        });
+
+        test('returns messages oldest first, ordering equal timestamps by ID', async () => {
+            const story = await createStory();
+            const message = createMessage(story.id);
+            const newest = await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, {
+                ...message,
+                createdAt: new Date('2026-01-01T00:00:02Z'),
+            });
+            const firstAtSameTime = await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, {
+                ...message,
+                role: 'assistant',
+                text: 'The story begins.',
+                createdAt: new Date('2026-01-01T00:00:01Z'),
+            });
+            const oldest = await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, message);
+            const secondAtSameTime = await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, {
+                ...message,
+                createdAt: firstAtSameTime.createdAt,
+            });
+            const repository = new KyselyLLMConversationMessageRepository(database());
+
+            await expect(
+                repository.getMessagesByStoryAndType(story.id, 'narration'),
+            ).resolves.toEqual([oldest, firstAtSameTime, secondAtSameTime, newest]);
+        });
+
+        test.each(['missing story', 'empty story', 'missing type'] as const)(
+            'returns an empty list for a %s',
+            async (scenario) => {
+                const story = await createStory();
+                await createInDb(LLM_CONVERSATION_MESSAGE_TABLE, createMessage(story.id));
+                const emptyStory = await createStory();
+                if (scenario === 'missing story') {
+                    await deleteFromDb(STORY_TABLE, { id: emptyStory.id });
+                }
+                const repository = new KyselyLLMConversationMessageRepository(database());
+                const storyId = scenario === 'missing type' ? story.id : emptyStory.id;
+                const conversationType = scenario === 'missing type' ? 'summary' : 'narration';
+
+                await expect(
+                    repository.getMessagesByStoryAndType(storyId, conversationType),
+                ).resolves.toEqual([]);
+            },
+        );
+    });
 });
