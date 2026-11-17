@@ -17,7 +17,7 @@ const createMessage = (type: LoggedIOMessage['type']): LoggedIOMessage => ({
     type,
     content: 'A message.\nPříběh.',
     locale: createLocale('cs-CZ'),
-    isHandled: false,
+    status: 'pending',
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 

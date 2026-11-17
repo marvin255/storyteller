@@ -15,7 +15,7 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .addColumn('locale', 'varchar(50)')
         .addColumn('createdAt', 'timestamptz', (col) => col.notNull())
         .addColumn('storyId', 'integer', (col) => col.references('story.id'))
-        .addColumn('isHandled', 'boolean', (col) => col.notNull())
+        .addColumn('status', 'varchar(50)', (col) => col.notNull())
         .addColumn('type', 'varchar(50)', (col) => col.notNull())
         .execute();
 
@@ -31,6 +31,12 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .on(LOGGED_IO_MESSAGE_TABLE)
         .column('storyId')
         .execute();
+
+    await db.schema
+        .createIndex(`${LOGGED_IO_MESSAGE_TABLE}_status_index`)
+        .on(LOGGED_IO_MESSAGE_TABLE)
+        .column('status')
+        .execute();
 }
 
 export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
@@ -39,5 +45,6 @@ export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
         .ifExists()
         .execute();
     await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_story_id_index`).ifExists().execute();
+    await db.schema.dropIndex(`${LOGGED_IO_MESSAGE_TABLE}_status_index`).ifExists().execute();
     await db.schema.dropTable(LOGGED_IO_MESSAGE_TABLE).ifExists().execute();
 }

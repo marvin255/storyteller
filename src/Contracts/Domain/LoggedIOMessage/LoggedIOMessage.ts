@@ -3,6 +3,7 @@ import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { createId, type Id } from '../../Shared/Id.js';
 import type { Locale } from '../../Shared/Locale.js';
 import type { Story } from '../Story/Story.js';
+import type { LoggedIOMessageStatus } from './LoggedIOMessageStatus.js';
 
 /** A persisted message with an optional story and engine processing state. */
 export interface LoggedIOMessage {
@@ -22,8 +23,8 @@ export interface LoggedIOMessage {
     content: string;
     /** Message locale, or null if unknown. */
     locale: Locale | null;
-    /** Whether the engine has finished processing the message. */
-    isHandled: boolean;
+    /** Current processing status of the message. */
+    status: LoggedIOMessageStatus;
     /** Original message creation time. */
     createdAt: Date;
 }

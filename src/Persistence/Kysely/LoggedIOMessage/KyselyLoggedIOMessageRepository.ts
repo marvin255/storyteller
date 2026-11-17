@@ -23,7 +23,7 @@ const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage 
     locale: message.locale === null ? null : createLocale(message.locale),
     createdAt: message.createdAt,
     storyId: message.storyId,
-    isHandled: message.isHandled,
+    status: message.status,
     type: message.type,
 });
 
@@ -58,7 +58,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             createdAt: message.createdAt,
             storyId: null,
             type: 'inbound',
-            isHandled: false,
+            status: 'pending',
         }));
 
         await this.db
@@ -110,7 +110,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
                 userId: null,
                 storyId: null,
                 type: 'outbound',
-                isHandled: false,
+                status: 'pending',
                 ...updates,
             }),
         );
@@ -124,7 +124,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         return rows.map(convertKyselyToDomain);
     }
 
-    async markAllHandled(
+    async markAllSuccess(
         messages: LoggedIOMessage | LoggedIOMessage[],
         updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>> = {},
     ): Promise<void> {
@@ -138,13 +138,13 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
             .set({
                 ...updates,
-                isHandled: true,
+                status: 'success',
             })
             .where('id', 'in', logIds)
             .execute();
     }
 
-    async markHandled(
+    async markSuccess(
         message: LoggedIOMessage,
         updates: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>> = {},
     ): Promise<void> {
@@ -152,7 +152,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
             .set({
                 ...updates,
-                isHandled: true,
+                status: 'success',
             })
             .where('id', '=', message.id)
             .execute();

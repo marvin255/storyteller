@@ -32,7 +32,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
         locale: createLocale('cs-CZ'),
         createdAt: new Date('2026-01-01T00:00:00Z'),
-    } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'isHandled'>;
+    } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'status'>;
     const inboundMessage = {
         ...outboundMessage,
         type: 'inbound',
@@ -75,7 +75,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         messageContextId: null,
                         userId: null,
                         storyId: null,
-                        isHandled: false,
+                        status: 'pending',
                         createdAt: expect.any(Date),
                     },
                 ]);
@@ -124,7 +124,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                             userId: null,
                             storyId: null,
                             type: 'outbound',
-                            isHandled: false,
+                            status: 'pending',
                             ...updates,
                         })),
                     );
@@ -172,7 +172,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     messageContextId: null,
                     userId: null,
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                     createdAt: expect.any(Date),
                 })),
             );
@@ -185,7 +185,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const other = {
                 ...message,
@@ -229,7 +229,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...outboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -254,7 +254,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             createdAt: inboundMessage.createdAt,
         };
 
-        test('logs a single inbound message as unhandled without linking an active story', async () => {
+        test('logs a single inbound message as pending without linking an active story', async () => {
             await createInDb(STORY_TABLE, {
                 contextId: message.contextId,
                 status: 'new',
@@ -269,7 +269,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     id: expect.any(Number),
                     type: 'inbound',
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                 },
             ]);
             expect(logged[0]?.id).toBeGreaterThan(0);
@@ -304,7 +304,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     id: expect.any(Number),
                     type: 'inbound',
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                 })),
             );
             await expect(
@@ -312,52 +312,55 @@ describe('KyselyLoggedIOMessageRepository', () => {
             ).resolves.toEqual(expect.arrayContaining(logged));
         });
 
-        test('returns existing and new messages without changing stored contents or processing state', async () => {
-            const story = await createInDb(STORY_TABLE, {
-                contextId: message.contextId,
-                status: 'closed',
-            });
-            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                storyId: story.id,
-                isHandled: true,
-            });
-            const newMessage = {
-                ...message,
-                messageContextId: createId('new-message'),
-                createdAt: new Date('2026-02-01T00:00:00Z'),
-            };
-            const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                messageContextId: createId('unrelated-message'),
-                storyId: null,
-                isHandled: false,
-            });
-            const repository = new KyselyLoggedIOMessageRepository(database());
-
-            const logged = await repository.persistInbound([
-                newMessage,
-                {
+        test.each(['pending', 'invalid', 'fail', 'success'] as const)(
+            'returns existing and new messages without changing stored contents or status (%s)',
+            async (status) => {
+                const story = await createInDb(STORY_TABLE, {
+                    contextId: message.contextId,
+                    status: 'closed',
+                });
+                const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: story.id,
+                    status,
+                });
+                const newMessage = {
                     ...message,
-                    content: 'Changed content.',
-                    createdAt: new Date('2026-03-01T00:00:00Z'),
-                },
-            ]);
-
-            expect(logged).toEqual([
-                stored,
-                {
-                    ...newMessage,
-                    id: expect.any(Number),
-                    type: 'inbound',
+                    messageContextId: createId('new-message'),
+                    createdAt: new Date('2026-02-01T00:00:00Z'),
+                };
+                const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    messageContextId: createId('unrelated-message'),
                     storyId: null,
-                    isHandled: false,
-                },
-            ]);
-            await expect(
-                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
-            ).resolves.toEqual(expect.arrayContaining([...logged, unrelated]));
-        });
+                    status: 'pending',
+                });
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                const logged = await repository.persistInbound([
+                    newMessage,
+                    {
+                        ...message,
+                        content: 'Changed content.',
+                        createdAt: new Date('2026-03-01T00:00:00Z'),
+                    },
+                ]);
+
+                expect(logged).toEqual([
+                    stored,
+                    {
+                        ...newMessage,
+                        id: expect.any(Number),
+                        type: 'inbound',
+                        storyId: null,
+                        status: 'pending',
+                    },
+                ]);
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+                ).resolves.toEqual(expect.arrayContaining([...logged, unrelated]));
+            },
+        );
 
         test('keeps matching message IDs in different contexts separate', async () => {
             const otherContextMessage = { ...message, contextId: contextIds.other };
@@ -373,7 +376,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         id: expect.any(Number),
                         type: 'inbound',
                         storyId: null,
-                        isHandled: false,
+                        status: 'pending',
                     })),
                 ),
             );
@@ -388,7 +391,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -405,7 +408,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             ...inboundMessage,
             userId: null,
             storyId: null,
-            isHandled: false,
+            status: 'pending',
         });
         const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -425,7 +428,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const logged = await repository.persistInbound(message);
 
                 expect(logged).toEqual([
-                    { ...message, id: expect.any(Number), storyId: null, isHandled: false },
+                    { ...message, id: expect.any(Number), storyId: null, status: 'pending' },
                 ]);
                 await expect(repository.persistInbound(message)).resolves.toEqual(logged);
                 await expect(
@@ -438,7 +441,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -464,7 +467,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 ],
             },
         ])(
-            'creates unhandled $type messages with generated IDs and returns them by ascending creation time',
+            'creates pending $type messages with generated IDs and returns them by ascending creation time',
             async ({ messages }) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -476,7 +479,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         ...message,
                         id: expect.any(Number),
                         storyId: null,
-                        isHandled: false,
+                        status: 'pending',
                     })),
                 );
                 expect(new Set(logged.map((message) => message.id)).size).toBe(messages.length);
@@ -519,7 +522,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     ...item,
                     id: expect.any(Number),
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                 }));
                 expect(logged).toHaveLength(expected.length);
                 expect(logged).toEqual(expect.arrayContaining(expected));
@@ -541,7 +544,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...message,
                     storyId: story.id,
-                    isHandled: true,
+                    status: 'success',
                 });
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -565,19 +568,19 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const existing = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 messageContextId: createId('unrequested-message'),
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const otherContextMessage = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 contextId: contextIds.other,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const newMessage = { ...inboundMessage, messageContextId: createId('new-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
@@ -588,7 +591,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 ...newMessage,
                 id: expect.any(Number),
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             };
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([existing, expected]));
@@ -611,12 +614,12 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const later = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...laterMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const earliest = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const middleMessage = {
                 ...inboundMessage,
@@ -641,9 +644,9 @@ describe('KyselyLoggedIOMessageRepository', () => {
 
             expect(logged).toEqual([
                 earliest,
-                { ...middleMessage, id: expect.any(Number), storyId: null, isHandled: false },
+                { ...middleMessage, id: expect.any(Number), storyId: null, status: 'pending' },
                 later,
-                { ...latestMessage, id: expect.any(Number), storyId: null, isHandled: false },
+                { ...latestMessage, id: expect.any(Number), storyId: null, status: 'pending' },
             ]);
             expect(messages).toEqual(inputOrder);
             const stored = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
@@ -662,24 +665,24 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...secondMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const unrelatedFirst = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 messageContextId: secondMessage.messageContextId,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const unrelatedSecond = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...secondMessage,
                 messageContextId: inboundMessage.messageContextId,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -705,7 +708,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const existing = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const message = { ...inboundMessage, contextId: contextIds.other };
             const repository = new KyselyLoggedIOMessageRepository(database());
@@ -713,7 +716,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const logged = await repository.persistInbound([message]);
 
             expect(logged).toEqual([
-                { ...message, id: expect.any(Number), storyId: null, isHandled: false },
+                { ...message, id: expect.any(Number), storyId: null, status: 'pending' },
             ]);
             expect(logged.map((item) => item.id)).not.toContain(existing.id);
             await expect(
@@ -744,7 +747,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const logged = await repository.persistInbound(messages);
 
                 expect(logged).toEqual([
-                    { ...messages[0], id: expect.any(Number), storyId: null, isHandled: false },
+                    { ...messages[0], id: expect.any(Number), storyId: null, status: 'pending' },
                 ]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
@@ -756,7 +759,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const repository = new KyselyLoggedIOMessageRepository(database());
 
@@ -777,7 +780,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const existing = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...existingMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const newMessage = { ...inboundMessage, messageContextId: createId('part-message') };
             const repository = new KyselyLoggedIOMessageRepository(database());
@@ -788,7 +791,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 ...newMessage,
                 id: expect.any(Number),
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             };
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([existing, expected]));
@@ -805,7 +808,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         });
     });
 
-    describe('markHandled', () => {
+    describe('markSuccess', () => {
         test.each([
             'none',
             'messageContextId',
@@ -832,13 +835,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     storyId: originalStory.id,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     messageContextId: createId('unrelated-message'),
                     storyId: originalStory.id,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const updatesByFields: Record<
                     typeof fields,
@@ -874,11 +877,11 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const original = { ...logged };
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
-                await repository.markHandled(logged, updates);
+                await repository.markSuccess(logged, updates);
 
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
-                ).resolves.toEqual([{ ...stored, ...updates, isHandled: true }]);
+                ).resolves.toEqual([{ ...stored, ...updates, status: 'success' }]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
                 ).resolves.toEqual([unrelated]);
@@ -886,24 +889,27 @@ describe('KyselyLoggedIOMessageRepository', () => {
             },
         );
 
-        test('only marks a message handled when updates are omitted', async () => {
-            const story = await createInDb(STORY_TABLE, {
-                contextId: contextIds.matching,
-                status: 'new',
-            });
-            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                storyId: story.id,
-                isHandled: false,
-            });
-            const repository = new KyselyLoggedIOMessageRepository(database());
+        test.each(['pending', 'invalid', 'fail', 'success'] as const)(
+            'only marks a message successful when updates are omitted (previous status: %s)',
+            async (status) => {
+                const story = await createInDb(STORY_TABLE, {
+                    contextId: contextIds.matching,
+                    status: 'new',
+                });
+                const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: story.id,
+                    status,
+                });
+                const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await repository.markHandled({ ...stored, ...inboundMessage });
+                await repository.markSuccess({ ...stored, ...inboundMessage });
 
-            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id })).resolves.toEqual(
-                [{ ...stored, isHandled: true }],
-            );
-        });
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
+                ).resolves.toEqual([{ ...stored, status: 'success' }]);
+            },
+        );
 
         test('leaves other messages unchanged when the requested log no longer exists', async () => {
             const row = await createInDb(STORY_TABLE, {
@@ -914,18 +920,18 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             const removed = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 messageContextId: createId('removed-message'),
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             await deleteFromDb(LOGGED_IO_MESSAGE_TABLE, { id: removed.id });
 
             await expect(
-                repository.markHandled(
+                repository.markSuccess(
                     {
                         ...removed,
                         messageContextId: createId(removed.messageContextId),
@@ -942,7 +948,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
             );
         });
 
-        test('rejects marking messages handled without an existing story', async () => {
+        test('rejects status updates without an existing story', async () => {
             const row = await createInDb(STORY_TABLE, {
                 contextId: contextIds.matching,
                 status: 'new',
@@ -951,51 +957,54 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
             await deleteFromDb(STORY_TABLE, { id: row.id });
 
             await expect(
-                repository.markHandled({ ...logged, ...inboundMessage }, { storyId: row.id }),
+                repository.markSuccess({ ...logged, ...inboundMessage }, { storyId: row.id }),
             ).rejects.toMatchObject({
                 code: '23503',
             });
         });
     });
 
-    describe('markAllHandled', () => {
-        test('marks messages without external message IDs handled by their row IDs', async () => {
-            const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...inboundMessage,
-                messageContextId: null,
-                storyId: null,
-                isHandled: false,
-            });
-            const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
-                ...outboundMessage,
-                messageContextId: null,
-                storyId: null,
-                isHandled: false,
-            });
-            const messages: LoggedIOMessage[] = [first, second].map((message) => ({
-                ...message,
-                locale: createLocale(message.locale),
-                contextId: inboundMessage.contextId,
-                userId: inboundMessage.userId,
-                messageContextId: null,
-            }));
-            const repository = new KyselyLoggedIOMessageRepository(database());
+    describe('markAllSuccess', () => {
+        test.each(['pending', 'invalid', 'fail', 'success'] as const)(
+            'marks messages without external message IDs successful by their row IDs (previous status: %s)',
+            async (status) => {
+                const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    messageContextId: null,
+                    storyId: null,
+                    status,
+                });
+                const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...outboundMessage,
+                    messageContextId: null,
+                    storyId: null,
+                    status,
+                });
+                const messages: LoggedIOMessage[] = [first, second].map((message) => ({
+                    ...message,
+                    locale: createLocale(message.locale),
+                    contextId: inboundMessage.contextId,
+                    userId: inboundMessage.userId,
+                    messageContextId: null,
+                }));
+                const repository = new KyselyLoggedIOMessageRepository(database());
 
-            await repository.markAllHandled(messages);
+                await repository.markAllSuccess(messages);
 
-            await expect(
-                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
-            ).resolves.toEqual(
-                expect.arrayContaining(
-                    [first, second].map((message) => ({ ...message, isHandled: true })),
-                ),
-            );
-        });
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
+                ).resolves.toEqual(
+                    expect.arrayContaining(
+                        [first, second].map((message) => ({ ...message, status: 'success' })),
+                    ),
+                );
+            },
+        );
 
         test.each([
             'omitted',
@@ -1019,19 +1028,19 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const first = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     storyId: originalStory.id,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const second = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...outboundMessage,
                     messageContextId: createId('second-message'),
                     storyId: originalStory.id,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     messageContextId: createId('unrelated-message'),
                     storyId: originalStory.id,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const updatesByFields: Record<
                     typeof fields,
@@ -1057,15 +1066,15 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const repository = new KyselyLoggedIOMessageRepository(database());
 
                 if (fields === 'omitted') {
-                    await repository.markAllHandled(messages);
+                    await repository.markAllSuccess(messages);
                 } else {
-                    await repository.markAllHandled(messages, updates);
+                    await repository.markAllSuccess(messages, updates);
                 }
 
                 for (const stored of [first, second]) {
                     await expect(
                         selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
-                    ).resolves.toEqual([{ ...stored, ...updates, isHandled: true }]);
+                    ).resolves.toEqual([{ ...stored, ...updates, status: 'success' }]);
                 }
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
@@ -1075,7 +1084,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         );
 
         test.each(['single', 'array'])(
-            'marks selected messages handled using a %s input',
+            'marks selected messages successful using a %s input',
             async (input) => {
                 const db = database();
                 const row = await createInDb(STORY_TABLE, {
@@ -1087,19 +1096,19 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const inbound = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const outbound = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...outboundMessage,
                     messageContextId: createId('outbound-message'),
                     storyId: null,
-                    isHandled: true,
+                    status: 'success',
                 });
                 const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                     ...inboundMessage,
                     messageContextId: createId('unrelated-message'),
                     storyId: null,
-                    isHandled: false,
+                    status: 'pending',
                 });
                 const logs = [inbound, outbound].map((message) => ({
                     ...message,
@@ -1111,18 +1120,18 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const messages = input === 'single' ? { ...inbound, ...inboundMessage } : logs;
                 const updates = { storyId: story.id };
 
-                await repository.markAllHandled(messages, updates);
-                await repository.markAllHandled(messages, updates);
+                await repository.markAllSuccess(messages, updates);
+                await repository.markAllSuccess(messages, updates);
 
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: inbound.id }),
-                ).resolves.toEqual([{ ...inbound, storyId: story.id, isHandled: true }]);
+                ).resolves.toEqual([{ ...inbound, storyId: story.id, status: 'success' }]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: outbound.id }),
                 ).resolves.toEqual([
                     input === 'single'
                         ? outbound
-                        : { ...outbound, storyId: story.id, isHandled: true },
+                        : { ...outbound, storyId: story.id, status: 'success' },
                 ]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
@@ -1139,11 +1148,11 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const logged = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
                 ...inboundMessage,
                 storyId: null,
-                isHandled: false,
+                status: 'pending',
             });
 
             await expect(
-                repository.markAllHandled([], { storyId: row.id }),
+                repository.markAllSuccess([], { storyId: row.id }),
             ).resolves.toBeUndefined();
 
             await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: logged.id })).resolves.toEqual(

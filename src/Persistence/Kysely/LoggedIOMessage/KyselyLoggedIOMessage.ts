@@ -13,7 +13,7 @@ export interface LoggedIOMessageTable {
     locale: string | null;
     createdAt: Date;
     storyId: number | null;
-    isHandled: boolean;
+    status: LoggedIOMessage['status'];
     type: LoggedIOMessage['type'];
 }
 

@@ -6,13 +6,13 @@ import type { LoggedIOMessage } from './LoggedIOMessage.js';
 /** Stores inbound and outbound message logs. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts missing inbound logs as unhandled, with no story.
+     * Inserts missing inbound logs as pending, with no story.
      * Returns new and existing logs in creation order.
      */
     persistInbound(messages: IOMessageInbound | IOMessageInbound[]): Promise<LoggedIOMessage[]>;
 
     /**
-     * Creates a new, unhandled log for each outbound message, with no external message ID.
+     * Creates a new, pending log for each outbound message, with no external message ID.
      * User and story IDs default to null unless supplied.
      */
     persistOutbound(
@@ -22,14 +22,14 @@ export interface LoggedIOMessageRepository {
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<LoggedIOMessage[]>;
 
-    /** Marks selected logs handled; omitted fields stay unchanged. */
-    markAllHandled(
+    /** Marks selected logs successful; omitted fields stay unchanged. */
+    markAllSuccess(
         messages: LoggedIOMessage | LoggedIOMessage[],
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<void>;
 
-    /** Marks one log handled; omitted fields stay unchanged. */
-    markHandled(
+    /** Marks one log successful; omitted fields stay unchanged. */
+    markSuccess(
         message: LoggedIOMessage,
         updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
     ): Promise<void>;

@@ -86,7 +86,7 @@ export class PipelineEngine implements Engine {
         await this.storePipelineResults(messages, pipelineResult, logger);
     }
 
-    /** Sanitizes input and returns saved, unhandled messages. */
+    /** Sanitizes input and returns saved, pending messages. */
     private async sanitizeAndPersistIncomingMessages(
         message: IncomingData,
         logger: Logger,
@@ -102,23 +102,23 @@ export class PipelineEngine implements Engine {
         return messages;
     }
 
-    /** Saves inbound messages and returns those not yet handled. */
+    /** Saves inbound messages and returns those with pending status. */
     private async persistIncomingMessages(
         messages: IOMessageInbound[],
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
         const repo = await this.entityManager.getRepository(LoggedIOMessageRepository);
         const persistedMessages = await repo.persistInbound(messages);
-        const unhandledInboundMessages = persistedMessages.filter((message) => {
-            if (message.isHandled) {
-                logger.warn('Message was already handled', { message });
+        const pendingInboundMessages = persistedMessages.filter((message) => {
+            if (message.status !== 'pending') {
+                logger.warn('Message is not pending', { message });
             }
             if (message.type !== 'inbound') {
                 logger.warn('Message is not inbound', { message });
             }
-            return !message.isHandled && message.type === 'inbound';
+            return message.status === 'pending' && message.type === 'inbound';
         });
-        return unhandledInboundMessages;
+        return pendingInboundMessages;
     }
 
     /** Reads the first message's context ID. */
@@ -295,7 +295,7 @@ export class PipelineEngine implements Engine {
         await storyRepo.update(updatedStory);
 
         const messageRepo = await entityManager.getRepository(LoggedIOMessageRepository);
-        await messageRepo.markAllHandled(incomingMessages, { storyId });
+        await messageRepo.markAllSuccess(incomingMessages, { storyId });
 
         const conversationRepo = await entityManager.getRepository(
             LLMConversationMessageRepository,
@@ -337,7 +337,7 @@ export class PipelineEngine implements Engine {
             const outboundMessage = convertToIOMessageOutbound(message);
             try {
                 const messageContextId = await this.messageSender.send(outboundMessage);
-                await messageRepository.markHandled(message, { messageContextId });
+                await messageRepository.markSuccess(message, { messageContextId });
             } catch (error) {
                 logger.error('Pipeline message sending failed', error, { outboundMessage });
                 throw error;
