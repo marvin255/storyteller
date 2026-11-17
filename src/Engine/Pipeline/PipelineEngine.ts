@@ -20,8 +20,10 @@ import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbo
 import type { Logger } from '../../Contracts/Logger/Logger.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
+import type { Locale } from '../../Contracts/Shared/Locale.js';
 import { sanitizeMessageArray } from '../sanitizeMessageArray.js';
 import type { PipelineOperation } from './PipelineOperation.js';
+import type { PipelineOperationContext } from './PipelineOperationContext.js';
 import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
 type IncomingData = IOMessageInbound | IOMessageInbound[];
@@ -73,7 +75,12 @@ export class PipelineEngine implements Engine {
         logger = logger.child({ storyId: story.id });
 
         logger.info('Start message processing', { messages });
-        const pipelineResult = await this.runPipeline(story, messages, logger);
+        const pipelineResult = await this.runPipeline({
+            story,
+            messages,
+            logger,
+            locale: this.getLocaleFromMessages(messages),
+        });
         logger.info('Message processing completed', { pipelineResult });
 
         await this.storePipelineResults(messages, pipelineResult, logger);
@@ -122,6 +129,12 @@ export class PipelineEngine implements Engine {
         return createId(messages[0].contextId);
     }
 
+    /** Read the locale from the first message that has it. */
+    private getLocaleFromMessages(messages: LoggedIOMessage[]): Locale | undefined {
+        const messageWithLocale = messages.find((msg) => msg.locale != null);
+        return messageWithLocale?.locale ?? undefined;
+    }
+
     /** Finds or creates an active story for the context. */
     private async loadOrCreateStory(contextId: Id, logger: Logger): Promise<Story> {
         const storyRepository = await this.entityManager.getRepository(StoryRepository);
@@ -136,13 +149,9 @@ export class PipelineEngine implements Engine {
     }
 
     /** Runs operations in order and collects their changes. */
-    private async runPipeline(
-        story: Story,
-        messages: LoggedIOMessage[],
-        logger: Logger,
-    ): Promise<PipelineResult> {
+    private async runPipeline(context: PipelineOperationContext): Promise<PipelineResult> {
         const pipelineResult: PipelineResult = {
-            updatedStory: story,
+            updatedStory: context.story,
             outboundMessages: [],
             llmConversationMessages: [],
             characters: [],
@@ -151,17 +160,15 @@ export class PipelineEngine implements Engine {
         };
 
         for (const operation of this.operations) {
-            const operationResult = await this.runPipelineOperation(
-                operation,
-                pipelineResult.updatedStory,
-                messages,
-                logger,
-            );
+            const operationResult = await this.runPipelineOperation(operation, {
+                ...context,
+                story: pipelineResult.updatedStory,
+            });
 
             this.mergeOperationResult(pipelineResult, operationResult);
 
             if (operationResult.stopProcessing) {
-                logger.info('Pipeline stopped');
+                context.logger.info('Pipeline stopped');
                 break;
             }
         }
@@ -207,31 +214,33 @@ export class PipelineEngine implements Engine {
     /** Runs an operation and logs its result or failure. */
     private async runPipelineOperation(
         operation: PipelineOperation,
-        story: Story,
-        messages: LoggedIOMessage[],
-        logger: Logger,
+        context: PipelineOperationContext,
     ): Promise<PipelineOperationResult> {
-        const operationLogger = logger.child({
+        const operationLogger = context.logger.child({
             operation: operation.constructor.name,
         });
 
-        const context = {
-            story,
-            messages,
+        const operationContext = {
+            ...context,
             logger: operationLogger,
         };
+        const loggerContext = {
+            story: operationContext.story,
+            messages: operationContext.messages,
+            locale: operationContext.locale,
+        };
 
-        operationLogger.info('Operation started', { context });
+        operationLogger.info('Operation started', { context: loggerContext });
 
         let result: PipelineOperationResult;
         try {
-            result = await operation.run(context);
+            result = await operation.run(operationContext);
         } catch (error) {
-            operationLogger.error('Operation failed', error, { context });
+            operationLogger.error('Operation failed', error, { context: loggerContext });
             throw error;
         }
 
-        operationLogger.info('Operation completed', { result, context });
+        operationLogger.info('Operation completed', { result, context: loggerContext });
 
         return result;
     }

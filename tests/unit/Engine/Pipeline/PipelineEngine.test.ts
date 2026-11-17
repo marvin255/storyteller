@@ -199,6 +199,7 @@ describe('PipelineEngine', () => {
                     story: h.story,
                     messages: h.incoming,
                     logger: h.logger,
+                    locale: createLocale('en'),
                 });
             },
         );
@@ -215,7 +216,11 @@ describe('PipelineEngine', () => {
                 contextId: h.input.contextId,
                 storyId: h.story.id,
             };
-            const operationContext = { story: h.story, messages: h.incoming, logger: h.logger };
+            const operationContext = {
+                story: h.story,
+                messages: h.incoming,
+                locale: createLocale('en'),
+            };
             const pipelineResult = {
                 chapters: [],
                 characters: [],
@@ -319,6 +324,7 @@ describe('PipelineEngine', () => {
                 story: h.story,
                 messages: expected,
                 logger: h.logger,
+                locale: createLocale('en'),
             });
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.messages.markAllHandled).toHaveBeenCalledWith(
@@ -385,6 +391,65 @@ describe('PipelineEngine', () => {
             );
         });
 
+        test.each([
+            {
+                name: 'first message locale when later messages differ',
+                locales: [createLocale('cs'), createLocale('de')],
+                expected: createLocale('cs'),
+            },
+            {
+                name: 'first non-null locale after messages without a locale',
+                locales: [null, null, createLocale('de'), createLocale('cs')],
+                expected: createLocale('de'),
+            },
+            {
+                name: 'undefined when no message has a locale',
+                locales: [null, null],
+                expected: undefined,
+            },
+        ])('passes $name to every operation', async ({ locales, expected }) => {
+            const operations = [createOperation(), createOperation()];
+            const h = createHarness(operations);
+            const messages = locales.map((locale, index) =>
+                createLoggedMessage({ id: index + 1, locale }),
+            );
+            h.repositories.messages.persistInbound.mockResolvedValue(messages);
+
+            await h.engine.handle(h.input);
+
+            for (const operation of operations) {
+                expect(operation.run).toHaveBeenCalledTimes(1);
+                expect(operation.run).toHaveBeenCalledWith({
+                    story: h.story,
+                    messages,
+                    logger: h.logger,
+                    locale: expected,
+                });
+            }
+        });
+
+        test('ignores locales from already handled and outbound messages', async () => {
+            const h = createHarness();
+            const messages = [
+                createLoggedMessage({ id: 3, locale: null }),
+                createLoggedMessage({ id: 4, locale: createLocale('cs') }),
+            ];
+            h.repositories.messages.persistInbound.mockResolvedValue([
+                createLoggedMessage({ id: 1, isHandled: true, locale: createLocale('de') }),
+                createLoggedMessage({ id: 2, type: 'outbound', locale: createLocale('fr') }),
+                ...messages,
+            ]);
+
+            await h.engine.handle(h.input);
+
+            expect(h.operations[0]?.run).toHaveBeenCalledWith({
+                story: h.story,
+                messages,
+                logger: h.logger,
+                locale: createLocale('cs'),
+            });
+        });
+
         test('awaits operations sequentially and passes each the accumulated story changes', async () => {
             const pending = Promise.withResolvers<PipelineOperationResult>();
             const started = Promise.withResolvers<undefined>();
@@ -418,6 +483,7 @@ describe('PipelineEngine', () => {
                 },
                 messages: h.incoming,
                 logger: h.logger,
+                locale: createLocale('en'),
             });
             const updatedStory: Story = {
                 ...h.story,
@@ -428,6 +494,7 @@ describe('PipelineEngine', () => {
                 story: updatedStory,
                 messages: h.incoming,
                 logger: h.logger,
+                locale: createLocale('en'),
             });
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
             expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(updatedStory);
@@ -1404,7 +1471,11 @@ describe('PipelineEngine', () => {
                             error,
                             context: expect.objectContaining({
                                 operation: 'Object',
-                                context: { story: h.story, messages: h.incoming, logger: h.logger },
+                                context: {
+                                    story: h.story,
+                                    messages: h.incoming,
+                                    locale: createLocale('en'),
+                                },
                             }),
                         },
                     ]);
