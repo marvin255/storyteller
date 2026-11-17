@@ -186,7 +186,7 @@ describe('PipelineEngine', () => {
                 await h.engine.handle(input);
 
                 expect(sanitizeMessageArray).toHaveBeenCalledTimes(1);
-                expect(sanitizeMessageArray).toHaveBeenCalledWith(input, h.logger);
+                expect(sanitizeMessageArray).toHaveBeenCalledWith(input);
                 expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith(sanitized);
                 expect(

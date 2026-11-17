@@ -18,9 +18,9 @@ const createMessage = (id: string): IOMessageInbound => ({
 
 const createResult = (
     message: IOMessageInbound,
-    status: ValidatorItemResult['status'] = 'pending',
-    statusReason: string | null = null,
-): ValidatorItemResult => ({ message, status, statusReason });
+    isVallid = true,
+    error: string | null = null,
+): ValidatorItemResult => ({ message, isVallid, error });
 
 describe('ValidatorComposite', () => {
     describe('constructor', () => {
@@ -39,10 +39,10 @@ describe('ValidatorComposite', () => {
             const fourth = createMessage('fourth');
             const updatedFourth = { ...fourth, content: 'Updated message' };
             const input = [first, second, third, fourth];
-            const firstInvalid = createResult(first, 'invalid', 'First rejection');
-            const secondInvalid = createResult(second, 'fail', 'Second rejection');
-            const thirdInvalid = createResult(third, 'invalid', 'Third rejection');
-            const finalValid = createResult(updatedFourth, 'success', 'Accepted');
+            const firstInvalid = createResult(first, false, 'First rejection');
+            const secondInvalid = createResult(second, false, 'Second rejection');
+            const thirdInvalid = createResult(third, false, 'Third rejection');
+            const finalValid = createResult(updatedFourth);
             const calls: string[] = [];
             const firstValidator = jest.fn<ValidatorComposite['validate']>((messages) => {
                 calls.push('first');
@@ -104,7 +104,7 @@ describe('ValidatorComposite', () => {
 
                 validate(): ReturnType<ValidatorComposite['validate']> {
                     return {
-                        validItems: [createResult(this.acceptedMessage, 'success')],
+                        validItems: [createResult(this.acceptedMessage)],
                         invalidItems: [],
                     };
                 }
@@ -113,7 +113,7 @@ describe('ValidatorComposite', () => {
             const nested: Validator = new ValidatorComposite([validator]);
 
             expect(new ValidatorComposite([nested]).validate(message)).toEqual({
-                validItems: [createResult(message, 'success')],
+                validItems: [createResult(message)],
                 invalidItems: [],
             });
         });
@@ -121,8 +121,8 @@ describe('ValidatorComposite', () => {
         test('stops when no valid messages remain and retains every rejection', () => {
             const first = createMessage('first');
             const second = createMessage('second');
-            const firstInvalid = createResult(first, 'invalid', 'Rejected first');
-            const secondInvalid = createResult(second, 'invalid', 'Rejected second');
+            const firstInvalid = createResult(first, false, 'Rejected first');
+            const secondInvalid = createResult(second, false, 'Rejected second');
             const firstValidator = jest.fn<ValidatorComposite['validate']>().mockReturnValue({
                 validItems: [createResult(second)],
                 invalidItems: [firstInvalid],
@@ -157,7 +157,7 @@ describe('ValidatorComposite', () => {
 
         test('does not retain invalid results between calls or modify delegate results', () => {
             const message = createMessage('rejected');
-            const invalidItems = Object.freeze([createResult(message, 'invalid', 'Rejected')]);
+            const invalidItems = Object.freeze([createResult(message, false, 'Rejected')]);
             const delegateResult = Object.freeze({ validItems: [], invalidItems });
             const validator = jest
                 .fn<ValidatorComposite['validate']>()

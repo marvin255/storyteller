@@ -91,7 +91,7 @@ export class PipelineEngine implements Engine {
         message: IncomingData,
         logger: Logger,
     ): Promise<LoggedIOMessage[]> {
-        const sanitizedMessages = sanitizeMessageArray(message, logger);
+        const sanitizedMessages = sanitizeMessageArray(message);
         let messages: LoggedIOMessage[];
         try {
             messages = await this.persistIncomingMessages(sanitizedMessages, logger);
