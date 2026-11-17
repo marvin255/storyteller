@@ -27,7 +27,7 @@ export class PromptFactoryImpl implements PromptFactory {
     async createPrompt(
         code: string,
         data: Record<string, unknown>,
-        locale?: Locale | undefined,
+        locale?: Locale,
     ): Promise<Prompt> {
         this.validateCode(code);
 
