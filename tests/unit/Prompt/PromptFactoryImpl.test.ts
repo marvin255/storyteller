@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
+import type { PromptFactory } from '../../../src/Contracts/Prompt/PropmptFactory.js';
 import { createLocale } from '../../../src/Contracts/Shared/Locale.js';
 import type { PromptFactoryAdapter } from '../../../src/Prompt/PromptFactoryAdapter.js';
 import { PromptFactoryImpl } from '../../../src/Prompt/PromptFactoryImpl.js';
@@ -11,28 +12,36 @@ const createFactory = (defaultLocale = 'en-US') => {
             .mockResolvedValue(false),
         render: jest.fn<PromptFactoryAdapter['render']>().mockResolvedValue('Rendered prompt'),
     } satisfies PromptFactoryAdapter;
+    const factory: PromptFactory = new PromptFactoryImpl(adapter, createLocale(defaultLocale));
 
     return {
         adapter,
-        factory: new PromptFactoryImpl(adapter, createLocale(defaultLocale)),
+        factory,
     };
 };
 
 describe('PromptFactoryImpl', () => {
-    test('renders the selected template with the original data and returns its text', async () => {
-        const { adapter, factory } = createFactory();
-        const data = { name: 'Ada', story: { title: 'An adventure' } };
-        adapter.doesTemplateExist.mockResolvedValue(true);
-        adapter.render.mockResolvedValue('Hello, Ada!');
+    test.each([false, true])(
+        'renders the default template with the original data (explicit undefined locale: %p)',
+        async (explicitUndefined) => {
+            const { adapter, factory } = createFactory();
+            const data = { name: 'Ada', story: { title: 'An adventure' } };
+            adapter.doesTemplateExist.mockResolvedValue(true);
+            adapter.render.mockResolvedValue('Hello, Ada!');
 
-        await expect(factory.createPrompt('greeting', data)).resolves.toEqual({
-            text: 'Hello, Ada!',
-        });
+            const prompt = explicitUndefined
+                ? factory.createPrompt('greeting', data, undefined)
+                : factory.createPrompt('greeting', data);
 
-        expect(adapter.render).toHaveBeenCalledTimes(1);
-        expect(adapter.render).toHaveBeenCalledWith('en_US/greeting', data);
-        expect(adapter.render.mock.calls[0]?.[1]).toBe(data);
-    });
+            await expect(prompt).resolves.toEqual({
+                text: 'Hello, Ada!',
+            });
+
+            expect(adapter.render).toHaveBeenCalledTimes(1);
+            expect(adapter.render).toHaveBeenCalledWith('en_US/greeting', data);
+            expect(adapter.render.mock.calls[0]?.[1]).toBe(data);
+        },
+    );
 
     test('preserves empty rendered output', async () => {
         const { adapter, factory } = createFactory();
