@@ -45,6 +45,7 @@ const createLoggedMessage = (overrides: Partial<LoggedIOMessage> = {}): LoggedIO
     id: 1,
     storyId: null,
     status: 'pending',
+    statusReason: null,
     ...overrides,
 });
 

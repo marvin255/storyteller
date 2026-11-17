@@ -25,6 +25,8 @@ export interface LoggedIOMessage {
     locale: Locale | null;
     /** Current processing status of the message. */
     status: LoggedIOMessageStatus;
+    /** Reason for the processing status, or null if unspecified. */
+    statusReason: string | null;
     /** Original message creation time. */
     createdAt: Date;
 }

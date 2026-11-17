@@ -16,6 +16,7 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .addColumn('createdAt', 'timestamptz', (col) => col.notNull())
         .addColumn('storyId', 'integer', (col) => col.references('story.id'))
         .addColumn('status', 'varchar(50)', (col) => col.notNull())
+        .addColumn('statusReason', 'text')
         .addColumn('type', 'varchar(50)', (col) => col.notNull())
         .execute();
 

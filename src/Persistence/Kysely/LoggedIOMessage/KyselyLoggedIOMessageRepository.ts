@@ -24,6 +24,7 @@ const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage 
     createdAt: message.createdAt,
     storyId: message.storyId,
     status: message.status,
+    statusReason: message.statusReason,
     type: message.type,
 });
 

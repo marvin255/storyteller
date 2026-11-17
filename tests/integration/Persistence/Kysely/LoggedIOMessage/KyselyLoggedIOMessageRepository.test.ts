@@ -32,7 +32,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
         content: 'A long message\nwith Unicode: příběh. '.repeat(100),
         locale: createLocale('cs-CZ'),
         createdAt: new Date('2026-01-01T00:00:00Z'),
-    } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'status'>;
+    } satisfies Omit<LoggedIOMessage, 'id' | 'storyId' | 'status' | 'statusReason'>;
     const inboundMessage = {
         ...outboundMessage,
         type: 'inbound',
@@ -76,6 +76,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         userId: null,
                         storyId: null,
                         status: 'pending',
+                        statusReason: null,
                         createdAt: expect.any(Date),
                     },
                 ]);
@@ -125,6 +126,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                             storyId: null,
                             type: 'outbound',
                             status: 'pending',
+                            statusReason: null,
                             ...updates,
                         })),
                     );
@@ -173,6 +175,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     userId: null,
                     storyId: null,
                     status: 'pending',
+                    statusReason: null,
                     createdAt: expect.any(Date),
                 })),
             );
@@ -270,6 +273,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     type: 'inbound',
                     storyId: null,
                     status: 'pending',
+                    statusReason: null,
                 },
             ]);
             expect(logged[0]?.id).toBeGreaterThan(0);
@@ -305,6 +309,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     type: 'inbound',
                     storyId: null,
                     status: 'pending',
+                    statusReason: null,
                 })),
             );
             await expect(
@@ -312,9 +317,14 @@ describe('KyselyLoggedIOMessageRepository', () => {
             ).resolves.toEqual(expect.arrayContaining(logged));
         });
 
-        test.each(['pending', 'invalid', 'fail', 'success'] as const)(
-            'returns existing and new messages without changing stored contents or status (%s)',
-            async (status) => {
+        test.each([
+            { status: 'pending', statusReason: null },
+            { status: 'invalid', statusReason: '' },
+            { status: 'fail', statusReason: 'Failure details\nwith Unicode: příběh. '.repeat(100) },
+            { status: 'success', statusReason: 'Processed successfully.' },
+        ] satisfies Pick<LoggedIOMessage, 'status' | 'statusReason'>[])(
+            'returns existing and new messages without changing stored contents, status, or reason ($status)',
+            async ({ status, statusReason }) => {
                 const story = await createInDb(STORY_TABLE, {
                     contextId: message.contextId,
                     status: 'closed',
@@ -323,6 +333,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     ...inboundMessage,
                     storyId: story.id,
                     status,
+                    statusReason,
                 });
                 const newMessage = {
                     ...message,
@@ -354,6 +365,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         type: 'inbound',
                         storyId: null,
                         status: 'pending',
+                        statusReason: null,
                     },
                 ]);
                 await expect(
@@ -377,6 +389,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         type: 'inbound',
                         storyId: null,
                         status: 'pending',
+                        statusReason: null,
                     })),
                 ),
             );
@@ -428,7 +441,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const logged = await repository.persistInbound(message);
 
                 expect(logged).toEqual([
-                    { ...message, id: expect.any(Number), storyId: null, status: 'pending' },
+                    {
+                        ...message,
+                        id: expect.any(Number),
+                        storyId: null,
+                        status: 'pending',
+                        statusReason: null,
+                    },
                 ]);
                 await expect(repository.persistInbound(message)).resolves.toEqual(logged);
                 await expect(
@@ -480,6 +499,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                         id: expect.any(Number),
                         storyId: null,
                         status: 'pending',
+                        statusReason: null,
                     })),
                 );
                 expect(new Set(logged.map((message) => message.id)).size).toBe(messages.length);
@@ -523,6 +543,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                     id: expect.any(Number),
                     storyId: null,
                     status: 'pending',
+                    statusReason: null,
                 }));
                 expect(logged).toHaveLength(expected.length);
                 expect(logged).toEqual(expect.arrayContaining(expected));
@@ -592,6 +613,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 id: expect.any(Number),
                 storyId: null,
                 status: 'pending',
+                statusReason: null,
             };
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([existing, expected]));
@@ -644,9 +666,21 @@ describe('KyselyLoggedIOMessageRepository', () => {
 
             expect(logged).toEqual([
                 earliest,
-                { ...middleMessage, id: expect.any(Number), storyId: null, status: 'pending' },
+                {
+                    ...middleMessage,
+                    id: expect.any(Number),
+                    storyId: null,
+                    status: 'pending',
+                    statusReason: null,
+                },
                 later,
-                { ...latestMessage, id: expect.any(Number), storyId: null, status: 'pending' },
+                {
+                    ...latestMessage,
+                    id: expect.any(Number),
+                    storyId: null,
+                    status: 'pending',
+                    statusReason: null,
+                },
             ]);
             expect(messages).toEqual(inputOrder);
             const stored = await selectFromDb(LOGGED_IO_MESSAGE_TABLE, {
@@ -716,7 +750,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
             const logged = await repository.persistInbound([message]);
 
             expect(logged).toEqual([
-                { ...message, id: expect.any(Number), storyId: null, status: 'pending' },
+                {
+                    ...message,
+                    id: expect.any(Number),
+                    storyId: null,
+                    status: 'pending',
+                    statusReason: null,
+                },
             ]);
             expect(logged.map((item) => item.id)).not.toContain(existing.id);
             await expect(
@@ -747,7 +787,13 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 const logged = await repository.persistInbound(messages);
 
                 expect(logged).toEqual([
-                    { ...messages[0], id: expect.any(Number), storyId: null, status: 'pending' },
+                    {
+                        ...messages[0],
+                        id: expect.any(Number),
+                        storyId: null,
+                        status: 'pending',
+                        statusReason: null,
+                    },
                 ]);
                 await expect(
                     selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: contextIds.matching }),
@@ -792,6 +838,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 id: expect.any(Number),
                 storyId: null,
                 status: 'pending',
+                statusReason: null,
             };
             expect(logged).toHaveLength(2);
             expect(logged).toEqual(expect.arrayContaining([existing, expected]));

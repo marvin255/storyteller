@@ -14,6 +14,7 @@ export interface LoggedIOMessageTable {
     createdAt: Date;
     storyId: number | null;
     status: LoggedIOMessage['status'];
+    statusReason: string | null;
     type: LoggedIOMessage['type'];
 }
 
