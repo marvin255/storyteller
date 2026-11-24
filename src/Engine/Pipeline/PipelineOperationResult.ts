@@ -3,6 +3,7 @@ import type { Character } from '../../Contracts/Domain/Character/Character.js';
 import type { LLMConversationMessage } from '../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import type { Place } from '../../Contracts/Domain/Place/Place.js';
 import type { Story } from '../../Contracts/Domain/Story/Story.js';
+import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 
 /** A new or existing entity whose story ID is supplied by the pipeline. */
@@ -28,6 +29,8 @@ export interface PipelineOperationResult {
     readonly storyChanges?: StoryChanges;
     /** Outbound messages; local IDs are assigned after persistence. */
     readonly outboundMessages?: readonly OutboundMessage[];
+    /** Internal message contents produced by the operation. */
+    readonly internalMessages?: readonly IOMessageInbound['content'][];
     /** LLM conversation messages to persist for the current story. */
     readonly llmConversationMessages?: readonly ConversationMessage[];
 }
