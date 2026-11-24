@@ -7,29 +7,23 @@ import { LLMConversationMessageRepository } from '../../../src/Contracts/Domain/
 import { LoggedIOMessageRepository } from '../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
 import { PlaceRepository } from '../../../src/Contracts/Domain/Place/PlaceRepository.js';
 import { StoryRepository } from '../../../src/Contracts/Domain/Story/StoryRepository.js';
-import type { RepositoryToken } from '../../../src/Contracts/Persistence/RepositoryToken.js';
 import { KyselyChapterRepository } from '../../../src/Persistence/Kysely/Chapter/KyselyChapterRepository.js';
 import { KyselyCharacterRepository } from '../../../src/Persistence/Kysely/Character/KyselyCharacterRepository.js';
 import { KyselyLLMConversationMessageRepository } from '../../../src/Persistence/Kysely/LLMConversationMessage/KyselyLLMConversationMessageRepository.js';
 import { KyselyLoggedIOMessageRepository } from '../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
 import { KyselyPlaceRepository } from '../../../src/Persistence/Kysely/Place/KyselyPlaceRepository.js';
 import { KyselyStoryRepository } from '../../../src/Persistence/Kysely/Story/KyselyStoryRepository.js';
+import { createTestEntityManager } from '../../helper/Persistence/createTestEntityManager.js';
 
 const database = { name: 'database' };
 type RepositoryFactory = (db: typeof database) => Promise<unknown>;
-const repositoryFactories = new Map<symbol, RepositoryFactory>();
+const repositories: Record<symbol, unknown> = {};
+const testEntityManager = createTestEntityManager(repositories);
 const entityManager = {
-    close: jest.fn(() => Promise.resolve()),
-    getRepository: async <T>(token: RepositoryToken<T>): Promise<T> => {
-        const factory = repositoryFactories.get(token);
-        if (!factory) {
-            throw new Error(`Repository not registered: ${String(token)}`);
-        }
-        return (await factory(database)) as T;
+    ...testEntityManager,
+    registerRepository(token: symbol, factory: RepositoryFactory) {
+        repositories[token] = factory(database);
     },
-    registerRepository: jest.fn((token: symbol, factory: RepositoryFactory) => {
-        repositoryFactories.set(token, factory);
-    }),
 };
 const createKysely = jest.fn((_config: ApplicationConfig) => database);
 const KyselyEntityManager = jest.fn(
@@ -52,7 +46,9 @@ const config = {} as ApplicationConfig;
 describe('createEntityManager', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        repositoryFactories.clear();
+        for (const token of Object.getOwnPropertySymbols(repositories)) {
+            Reflect.deleteProperty(repositories, token);
+        }
     });
 
     test('creates a Kysely entity manager with the configured database', async () => {

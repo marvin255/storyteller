@@ -855,6 +855,39 @@ describe('KyselyLoggedIOMessageRepository', () => {
         });
     });
 
+    describe('markInvalid', () => {
+        test.each(['Rejected by validator', null, ''])(
+            'stores the invalid status and exact reason (%p) without changing other fields or logs',
+            async (statusReason) => {
+                const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: null,
+                    status: 'pending',
+                    statusReason: 'Previous reason',
+                });
+                const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    messageContextId: createId('unrelated-message'),
+                    storyId: null,
+                    status: 'pending',
+                });
+                const logged: LoggedIOMessage = { ...stored, ...inboundMessage };
+                const original = { ...logged };
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                await repository.markInvalid(logged, statusReason);
+
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
+                ).resolves.toEqual([{ ...stored, status: 'invalid', statusReason }]);
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
+                ).resolves.toEqual([unrelated]);
+                expect(logged).toEqual(original);
+            },
+        );
+    });
+
     describe('markSuccess', () => {
         test.each([
             'none',

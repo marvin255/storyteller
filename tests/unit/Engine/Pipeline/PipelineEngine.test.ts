@@ -15,13 +15,13 @@ import { StoryRepository } from '../../../../src/Contracts/Domain/Story/StoryRep
 import type { IOChannelSender } from '../../../../src/Contracts/IOChannel/IOChannelSender.js';
 import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import type { EntityManager } from '../../../../src/Contracts/Persistence/EntityManager.js';
-import type { RepositoryToken } from '../../../../src/Contracts/Persistence/RepositoryToken.js';
 import { createId, type Id } from '../../../../src/Contracts/Shared/Id.js';
 import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import type { PipelineOperation } from '../../../../src/Engine/Pipeline/PipelineOperation.js';
 import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
 import type { sanitizeMessageArray as SanitizeMessageArray } from '../../../../src/Engine/sanitizeMessageArray.js';
 import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
+import { createTestEntityManager } from '../../../helper/Persistence/createTestEntityManager.js';
 
 const sanitizeMessageArray = jest.fn<typeof SanitizeMessageArray>();
 jest.unstable_mockModule('../../../../src/Engine/sanitizeMessageArray.js', () => ({
@@ -91,22 +91,6 @@ const createRepositories = (story: Story) => ({
     },
 });
 
-const createRepositoryGetter = (repositories: ReturnType<typeof createRepositories>) =>
-    jest.fn(<T>(token: RepositoryToken<T>): Promise<T> => {
-        const byToken = new Map<symbol, unknown>([
-            [ChapterRepository, repositories.chapters],
-            [CharacterRepository, repositories.characters],
-            [LLMConversationMessageRepository, repositories.conversations],
-            [LoggedIOMessageRepository, repositories.messages],
-            [PlaceRepository, repositories.places],
-            [StoryRepository, repositories.stories],
-        ]);
-        if (!byToken.has(token)) {
-            throw new Error(`Unexpected repository: ${String(token)}`);
-        }
-        return Promise.resolve(byToken.get(token) as T);
-    });
-
 const createHarness = (operations = [createOperation()]) => {
     const input = createMessage();
     const incoming = [createLoggedMessage()];
@@ -117,27 +101,20 @@ const createHarness = (operations = [createOperation()]) => {
         currentChapterId: null,
     };
     const repositories = createRepositories(story);
-    const transactionRepositories = createRepositories(story);
-    const getRepository = createRepositoryGetter(repositories);
-    const transactionGetRepository = createRepositoryGetter(transactionRepositories);
-    const transactionManager: EntityManager = {
-        getRepository: transactionGetRepository as EntityManager['getRepository'],
-        runInTransaction: jest.fn<
-            EntityManager['runInTransaction']
-        >() as EntityManager['runInTransaction'],
-        close: jest.fn<EntityManager['close']>(),
+    const repositoriesByToken: Record<symbol, unknown> = {
+        [ChapterRepository]: repositories.chapters,
+        [CharacterRepository]: repositories.characters,
+        [LLMConversationMessageRepository]: repositories.conversations,
+        [LoggedIOMessageRepository]: repositories.messages,
+        [PlaceRepository]: repositories.places,
+        [StoryRepository]: repositories.stories,
     };
-    const runInTransaction = jest.fn(async <T>(action: (em: EntityManager) => Promise<T>) =>
-        action(transactionManager),
-    );
-    const entityManager: EntityManager = {
-        getRepository: getRepository as EntityManager['getRepository'],
-        runInTransaction: runInTransaction as EntityManager['runInTransaction'],
-        close: jest.fn<EntityManager['close']>(),
-    };
+    const entityManager = createTestEntityManager(repositoriesByToken);
     const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(createId('external-message'));
     const logger = createTestLogger();
-    const engine = new PipelineEngine(operations, entityManager, { send }, logger);
+    const createEngine = (manager: EntityManager) =>
+        new PipelineEngine(operations, manager, { send }, logger);
+    const engine = createEngine(entityManager);
     sanitizeMessageArray.mockReturnValue([input]);
     repositories.messages.persistInbound.mockResolvedValue(incoming);
 
@@ -148,12 +125,16 @@ const createHarness = (operations = [createOperation()]) => {
         incoming,
         story,
         repositories,
-        transactionRepositories,
-        getRepository,
-        transactionGetRepository,
-        transactionManager,
-        runInTransaction,
+        repositoriesByToken,
+        get transactionManager() {
+            const transaction = entityManager.getTransactions()[0];
+            if (!transaction) {
+                throw new Error('No transaction has started');
+            }
+            return transaction;
+        },
         entityManager,
+        createEngine,
         send,
         logger,
     };
@@ -279,9 +260,9 @@ describe('PipelineEngine', () => {
 
             expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
             expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith([]);
-            expect(h.getRepository).toHaveBeenCalledTimes(1);
+            expect(h.entityManager.getRepositoryRequests()).toHaveLength(1);
             expect(h.operations[0]?.run).not.toHaveBeenCalled();
-            expect(h.runInTransaction).not.toHaveBeenCalled();
+            expect(h.entityManager.getTransactionCount()).toBe(0);
             expect(h.send).not.toHaveBeenCalled();
             expect(h.logger.getEntries()).toEqual([
                 ...messages
@@ -329,13 +310,10 @@ describe('PipelineEngine', () => {
                     logger: h.logger,
                     locale: createLocale('en'),
                 });
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledWith(
-                    expected,
-                    {
-                        storyId: h.story.id,
-                    },
-                );
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(expected, {
+                    storyId: h.story.id,
+                });
                 expect(h.logger.getEntries().filter((entry) => entry.level === 'warn')).toEqual([
                     {
                         level: 'warn',
@@ -362,9 +340,9 @@ describe('PipelineEngine', () => {
 
                 await h.engine.handle(h.input);
 
-                expect(h.getRepository).toHaveBeenCalledTimes(1);
+                expect(h.entityManager.getRepositoryRequests()).toHaveLength(1);
                 expect(h.operations[0]?.run).not.toHaveBeenCalled();
-                expect(h.runInTransaction).not.toHaveBeenCalled();
+                expect(h.entityManager.getTransactionCount()).toBe(0);
                 expect(h.send).not.toHaveBeenCalled();
                 expect(h.logger.getEntries()).toEqual([
                     {
@@ -472,7 +450,7 @@ describe('PipelineEngine', () => {
             await started.promise;
 
             expect(second.run).not.toHaveBeenCalled();
-            expect(h.runInTransaction).not.toHaveBeenCalled();
+            expect(h.entityManager.getTransactionCount()).toBe(0);
             pending.resolve({
                 stopProcessing: false,
                 storyChanges: { status: 'in-progress' },
@@ -500,8 +478,8 @@ describe('PipelineEngine', () => {
                 logger: h.logger,
                 locale: createLocale('en'),
             });
-            expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(updatedStory);
+            expect(h.repositories.stories.update).toHaveBeenCalledTimes(1);
+            expect(h.repositories.stories.update).toHaveBeenCalledWith(updatedStory);
             expect(h.story.status).toBe('new');
             expect(h.story.contextId).toBe(h.input.contextId);
         });
@@ -547,7 +525,7 @@ describe('PipelineEngine', () => {
                         storyId: h.story.id,
                     }),
                 ];
-                h.transactionRepositories.messages.persistOutbound.mockResolvedValue(loggedReplies);
+                h.repositories.messages.persistOutbound.mockResolvedValue(loggedReplies);
 
                 await h.engine.handle(h.input);
 
@@ -555,15 +533,14 @@ describe('PipelineEngine', () => {
                 expect(first.run).toHaveBeenCalledTimes(1);
                 expect(second.run).toHaveBeenCalledTimes(1);
                 expect(third.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
-                expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(updatedStory);
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledWith(
-                    h.incoming,
-                    { storyId: updatedStory.id },
-                );
-                expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledWith(
+                expect(h.repositories.stories.update).toHaveBeenCalledTimes(1);
+                expect(h.repositories.stories.update).toHaveBeenCalledWith(updatedStory);
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(h.incoming, {
+                    storyId: updatedStory.id,
+                });
+                expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.persistOutbound).toHaveBeenCalledWith(
                     [firstReply, secondReply].map((reply) => ({
                         ...reply,
                         contextId: h.story.contextId,
@@ -581,7 +558,9 @@ describe('PipelineEngine', () => {
                     contextId: h.story.contextId,
                     messageLocalId: createId(11),
                 });
-                expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
+                expect(h.transactionManager.getRepositoryRequests()).toContain(
+                    LoggedIOMessageRepository,
+                );
                 expect(
                     h.logger.getEntries().filter((entry) => entry.message === 'Pipeline stopped'),
                 ).toHaveLength(stopProcessing ? 1 : 0);
@@ -651,25 +630,26 @@ describe('PipelineEngine', () => {
                         .map((message) => ({ ...message, storyId: h.story.id })),
                 });
                 expect(messages.every((message) => !('storyId' in message))).toBe(true);
-                expect(h.transactionGetRepository.mock.calls).toEqual([
-                    [StoryRepository],
-                    [LoggedIOMessageRepository],
-                    [LLMConversationMessageRepository],
-                    [CharacterRepository],
-                    [PlaceRepository],
-                    [ChapterRepository],
+                expect(h.transactionManager.getRepositoryRequests()).toEqual([
+                    StoryRepository,
+                    LoggedIOMessageRepository,
+                    LLMConversationMessageRepository,
+                    CharacterRepository,
+                    PlaceRepository,
+                    ChapterRepository,
                 ]);
-                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith(
+                expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
+                expect(h.repositories.conversations.create).toHaveBeenCalledWith(
                     messages
                         .slice(0, stopProcessing ? 3 : 4)
                         .map((message) => ({ ...message, storyId: h.story.id })),
                 );
-                expect(h.repositories.conversations.create).not.toHaveBeenCalled();
-                expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledWith(
-                    [],
-                    { storyId: h.story.id },
+                expect(h.entityManager.getRepositoryRequests()).not.toContain(
+                    LLMConversationMessageRepository,
                 );
+                expect(h.repositories.messages.persistOutbound).toHaveBeenCalledWith([], {
+                    storyId: h.story.id,
+                });
                 expect(h.send).not.toHaveBeenCalled();
             },
         );
@@ -706,18 +686,17 @@ describe('PipelineEngine', () => {
                 await h.engine.handle(h.input);
 
                 expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
-                expect(h.transactionRepositories.characters.create).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.characters.create).toHaveBeenCalledWith(
+                expect(h.repositories.characters.create).toHaveBeenCalledTimes(1);
+                expect(h.repositories.characters.create).toHaveBeenCalledWith(
                     (stopProcessing ? [newCharacter] : [newCharacter, laterCharacter]).map(
                         (character) => ({ ...character, storyId: h.story.id }),
                     ),
                 );
-                expect(h.transactionRepositories.characters.update.mock.calls).toEqual([
+                expect(h.repositories.characters.update.mock.calls).toEqual([
                     [{ ...existingCharacter, storyId: h.story.id }],
                     [{ ...existingCharacter, id: 12, storyId: h.story.id }],
                 ]);
-                expect(h.repositories.characters.create).not.toHaveBeenCalled();
-                expect(h.repositories.characters.update).not.toHaveBeenCalled();
+                expect(h.entityManager.getRepositoryRequests()).not.toContain(CharacterRepository);
                 expect(firstCharacters.every((character) => !('storyId' in character))).toBe(true);
             },
         );
@@ -734,28 +713,28 @@ describe('PipelineEngine', () => {
             const created = Promise.withResolvers<Character[]>();
             const updateStarted = Promise.withResolvers<undefined>();
             const updated = Promise.withResolvers<undefined>();
-            h.transactionRepositories.characters.create.mockImplementationOnce(() => {
+            h.repositories.characters.create.mockImplementationOnce(() => {
                 createStarted.resolve(undefined);
                 return created.promise;
             });
-            h.transactionRepositories.characters.update.mockImplementationOnce(() => {
+            h.repositories.characters.update.mockImplementationOnce(() => {
                 updateStarted.resolve(undefined);
                 return updated.promise;
             });
 
             const handling = h.engine.handle(h.input);
             await createStarted.promise;
-            expect(h.transactionRepositories.characters.update).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.characters.update).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             created.resolve([]);
             await updateStarted.promise;
-            expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.characters.update).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             updated.resolve(undefined);
             await handling;
 
-            expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(2);
-            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+            expect(h.repositories.characters.update).toHaveBeenCalledTimes(2);
+            expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
         });
 
         test.each(['lookup', 'create', 'update'] as const)(
@@ -771,23 +750,23 @@ describe('PipelineEngine', () => {
                         outboundMessages: [{ content: 'Reply.' }],
                     }),
                 ]);
-                const error = new Error(`Character ${stage} failed`);
+                const error = new Error(
+                    stage === 'lookup'
+                        ? `Unexpected repository: ${String(CharacterRepository)}`
+                        : `Character ${stage} failed`,
+                );
                 if (stage === 'lookup') {
-                    h.transactionGetRepository
-                        .mockResolvedValueOnce(h.transactionRepositories.stories)
-                        .mockResolvedValueOnce(h.transactionRepositories.messages)
-                        .mockResolvedValueOnce(h.transactionRepositories.conversations)
-                        .mockRejectedValueOnce(error);
+                    Reflect.deleteProperty(h.repositoriesByToken, CharacterRepository);
                 } else {
-                    h.transactionRepositories.characters[stage].mockRejectedValueOnce(error);
+                    h.repositories.characters[stage].mockRejectedValueOnce(error);
                 }
 
-                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
-                expect(h.transactionRepositories.characters.update).toHaveBeenCalledTimes(
+                expect(h.repositories.characters.update).toHaveBeenCalledTimes(
                     stage === 'update' ? 1 : 0,
                 );
-                expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+                expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
                 expect(h.send).not.toHaveBeenCalled();
                 expect(h.logger.getEntries()).toEqual(
                     expect.arrayContaining([
@@ -818,19 +797,18 @@ describe('PipelineEngine', () => {
                 await h.engine.handle(h.input);
 
                 expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
-                expect(h.transactionRepositories.places.create).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.places.create).toHaveBeenCalledWith(
+                expect(h.repositories.places.create).toHaveBeenCalledTimes(1);
+                expect(h.repositories.places.create).toHaveBeenCalledWith(
                     (stopProcessing ? [newPlace] : [newPlace, laterPlace]).map((place) => ({
                         ...place,
                         storyId: h.story.id,
                     })),
                 );
-                expect(h.transactionRepositories.places.update.mock.calls).toEqual([
+                expect(h.repositories.places.update.mock.calls).toEqual([
                     [{ ...existingPlace, storyId: h.story.id }],
                     [{ ...existingPlace, id: 12, storyId: h.story.id }],
                 ]);
-                expect(h.repositories.places.create).not.toHaveBeenCalled();
-                expect(h.repositories.places.update).not.toHaveBeenCalled();
+                expect(h.entityManager.getRepositoryRequests()).not.toContain(PlaceRepository);
                 expect(newPlace).toEqual({ name: 'Harbor', description: 'A busy port.' });
                 expect(existingPlace).toEqual({
                     name: 'Forest',
@@ -867,11 +845,11 @@ describe('PipelineEngine', () => {
             const firstUpdated = Promise.withResolvers<undefined>();
             const secondUpdateStarted = Promise.withResolvers<undefined>();
             const secondUpdated = Promise.withResolvers<undefined>();
-            h.transactionRepositories.places.create.mockImplementationOnce(() => {
+            h.repositories.places.create.mockImplementationOnce(() => {
                 createStarted.resolve(undefined);
                 return created.promise;
             });
-            h.transactionRepositories.places.update
+            h.repositories.places.update
                 .mockImplementationOnce(() => {
                     firstUpdateStarted.resolve(undefined);
                     return firstUpdated.promise;
@@ -883,20 +861,20 @@ describe('PipelineEngine', () => {
 
             const handling = h.engine.handle(h.input);
             await createStarted.promise;
-            expect(h.transactionRepositories.places.update).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.places.update).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             created.resolve([]);
             await firstUpdateStarted.promise;
-            expect(h.transactionRepositories.places.update).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.places.update).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             firstUpdated.resolve(undefined);
             await secondUpdateStarted.promise;
-            expect(h.transactionRepositories.places.update).toHaveBeenCalledTimes(2);
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.places.update).toHaveBeenCalledTimes(2);
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             secondUpdated.resolve(undefined);
             await handling;
 
-            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
         });
 
         test.each(['lookup', 'create', 'update'] as const)(
@@ -913,24 +891,23 @@ describe('PipelineEngine', () => {
                         outboundMessages: [{ content: 'Reply.' }],
                     }),
                 ]);
-                const error = new Error(`Place ${stage} failed`);
+                const error = new Error(
+                    stage === 'lookup'
+                        ? `Unexpected repository: ${String(PlaceRepository)}`
+                        : `Place ${stage} failed`,
+                );
                 if (stage === 'lookup') {
-                    h.transactionGetRepository
-                        .mockResolvedValueOnce(h.transactionRepositories.stories)
-                        .mockResolvedValueOnce(h.transactionRepositories.messages)
-                        .mockResolvedValueOnce(h.transactionRepositories.conversations)
-                        .mockResolvedValueOnce(h.transactionRepositories.characters)
-                        .mockRejectedValueOnce(error);
+                    Reflect.deleteProperty(h.repositoriesByToken, PlaceRepository);
                 } else {
-                    h.transactionRepositories.places[stage].mockRejectedValueOnce(error);
+                    h.repositories.places[stage].mockRejectedValueOnce(error);
                 }
 
-                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
-                expect(h.transactionRepositories.places.update).toHaveBeenCalledTimes(
+                expect(h.repositories.places.update).toHaveBeenCalledTimes(
                     stage === 'update' ? 1 : 0,
                 );
-                expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+                expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
                 expect(h.send).not.toHaveBeenCalled();
                 expect(h.logger.getEntries()).toEqual(
                     expect.arrayContaining([
@@ -968,19 +945,18 @@ describe('PipelineEngine', () => {
                 await h.engine.handle(h.input);
 
                 expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
-                expect(h.transactionRepositories.chapters.create).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.chapters.create).toHaveBeenCalledWith(
+                expect(h.repositories.chapters.create).toHaveBeenCalledTimes(1);
+                expect(h.repositories.chapters.create).toHaveBeenCalledWith(
                     (stopProcessing ? [newChapter] : [newChapter, laterChapter]).map((chapter) => ({
                         ...chapter,
                         storyId: h.story.id,
                     })),
                 );
-                expect(h.transactionRepositories.chapters.update.mock.calls).toEqual([
+                expect(h.repositories.chapters.update.mock.calls).toEqual([
                     [{ ...existingChapter, storyId: h.story.id }],
                     [{ ...existingChapter, id: 12, storyId: h.story.id }],
                 ]);
-                expect(h.repositories.chapters.create).not.toHaveBeenCalled();
-                expect(h.repositories.chapters.update).not.toHaveBeenCalled();
+                expect(h.entityManager.getRepositoryRequests()).not.toContain(ChapterRepository);
                 expect(newChapter).toEqual({
                     name: 'Arrival',
                     plannedStart: 'A busy port.',
@@ -1026,11 +1002,11 @@ describe('PipelineEngine', () => {
             const firstUpdated = Promise.withResolvers<undefined>();
             const secondUpdateStarted = Promise.withResolvers<undefined>();
             const secondUpdated = Promise.withResolvers<undefined>();
-            h.transactionRepositories.chapters.create.mockImplementationOnce(() => {
+            h.repositories.chapters.create.mockImplementationOnce(() => {
                 createStarted.resolve(undefined);
                 return created.promise;
             });
-            h.transactionRepositories.chapters.update
+            h.repositories.chapters.update
                 .mockImplementationOnce(() => {
                     firstUpdateStarted.resolve(undefined);
                     return firstUpdated.promise;
@@ -1042,20 +1018,20 @@ describe('PipelineEngine', () => {
 
             const handling = h.engine.handle(h.input);
             await createStarted.promise;
-            expect(h.transactionRepositories.chapters.update).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.chapters.update).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             created.resolve([]);
             await firstUpdateStarted.promise;
-            expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.chapters.update).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             firstUpdated.resolve(undefined);
             await secondUpdateStarted.promise;
-            expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(2);
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.chapters.update).toHaveBeenCalledTimes(2);
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             secondUpdated.resolve(undefined);
             await handling;
 
-            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
         });
 
         test.each(['lookup', 'create', 'update'] as const)(
@@ -1086,25 +1062,23 @@ describe('PipelineEngine', () => {
                         outboundMessages: [{ content: 'Reply.' }],
                     }),
                 ]);
-                const error = new Error(`Chapter ${stage} failed`);
+                const error = new Error(
+                    stage === 'lookup'
+                        ? `Unexpected repository: ${String(ChapterRepository)}`
+                        : `Chapter ${stage} failed`,
+                );
                 if (stage === 'lookup') {
-                    h.transactionGetRepository
-                        .mockResolvedValueOnce(h.transactionRepositories.stories)
-                        .mockResolvedValueOnce(h.transactionRepositories.messages)
-                        .mockResolvedValueOnce(h.transactionRepositories.conversations)
-                        .mockResolvedValueOnce(h.transactionRepositories.characters)
-                        .mockResolvedValueOnce(h.transactionRepositories.places)
-                        .mockRejectedValueOnce(error);
+                    Reflect.deleteProperty(h.repositoriesByToken, ChapterRepository);
                 } else {
-                    h.transactionRepositories.chapters[stage].mockRejectedValueOnce(error);
+                    h.repositories.chapters[stage].mockRejectedValueOnce(error);
                 }
 
-                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
-                expect(h.transactionRepositories.chapters.update).toHaveBeenCalledTimes(
+                expect(h.repositories.chapters.update).toHaveBeenCalledTimes(
                     stage === 'update' ? 1 : 0,
                 );
-                expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+                expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
                 expect(h.send).not.toHaveBeenCalled();
                 expect(h.logger.getEntries()).toEqual(
                     expect.arrayContaining([
@@ -1123,42 +1097,41 @@ describe('PipelineEngine', () => {
 
             await h.engine.handle(h.input);
 
-            expect(h.runInTransaction).toHaveBeenCalledTimes(1);
-            expect(h.transactionGetRepository.mock.calls).toEqual([
-                [StoryRepository],
-                [LoggedIOMessageRepository],
-                [LLMConversationMessageRepository],
-                [CharacterRepository],
-                [PlaceRepository],
-                [ChapterRepository],
+            expect(h.entityManager.getTransactionCount()).toBe(1);
+            expect(h.transactionManager.getRepositoryRequests()).toEqual([
+                StoryRepository,
+                LoggedIOMessageRepository,
+                LLMConversationMessageRepository,
+                CharacterRepository,
+                PlaceRepository,
+                ChapterRepository,
             ]);
-            expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.conversations.create).toHaveBeenCalledWith([]);
-            expect(h.transactionRepositories.characters.create).toHaveBeenCalledWith([]);
-            expect(h.transactionRepositories.characters.update).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.places.create).toHaveBeenCalledWith([]);
-            expect(h.transactionRepositories.places.update).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.chapters.create).toHaveBeenCalledWith([]);
-            expect(h.transactionRepositories.chapters.update).not.toHaveBeenCalled();
-            expect(h.repositories.conversations.create).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.stories.update).toHaveBeenCalledWith(h.story);
-            expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledWith(
-                h.incoming,
-                { storyId: h.story.id },
+            expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
+            expect(h.repositories.conversations.create).toHaveBeenCalledWith([]);
+            expect(h.repositories.characters.create).toHaveBeenCalledWith([]);
+            expect(h.repositories.characters.update).not.toHaveBeenCalled();
+            expect(h.repositories.places.create).toHaveBeenCalledWith([]);
+            expect(h.repositories.places.update).not.toHaveBeenCalled();
+            expect(h.repositories.chapters.create).toHaveBeenCalledWith([]);
+            expect(h.repositories.chapters.update).not.toHaveBeenCalled();
+            expect(h.entityManager.getRepositoryRequests()).not.toContain(
+                LLMConversationMessageRepository,
             );
-            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
-            expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledWith([], {
+            expect(h.repositories.stories.update).toHaveBeenCalledTimes(1);
+            expect(h.repositories.stories.update).toHaveBeenCalledWith(h.story);
+            expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(h.incoming, {
+                storyId: h.story.id,
+            });
+            expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+            expect(h.repositories.messages.persistOutbound).toHaveBeenCalledWith([], {
                 storyId: h.story.id,
             });
             expect(h.send).not.toHaveBeenCalled();
-            expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
-            expect(h.repositories.stories.update).not.toHaveBeenCalled();
-            expect(h.getRepository.mock.calls).toEqual([
-                [LoggedIOMessageRepository],
-                [StoryRepository],
-                [LoggedIOMessageRepository],
+            expect(h.entityManager.getRepositoryRequests()).toEqual([
+                LoggedIOMessageRepository,
+                StoryRepository,
+                LoggedIOMessageRepository,
             ]);
         });
 
@@ -1184,7 +1157,7 @@ describe('PipelineEngine', () => {
             );
             const externalIds: [Id, Id] = [createId('external-first'), createId('external-second')];
             h.send.mockResolvedValueOnce(externalIds[0]).mockResolvedValueOnce(externalIds[1]);
-            h.transactionRepositories.messages.persistOutbound.mockResolvedValue(loggedMessages);
+            h.repositories.messages.persistOutbound.mockResolvedValue(loggedMessages);
 
             await h.engine.handle(h.input);
 
@@ -1198,7 +1171,7 @@ describe('PipelineEngine', () => {
                 ]),
             );
             expect(h.repositories.messages.persistInbound.mock.calls).toEqual([[[h.input]]]);
-            expect(h.transactionRepositories.messages.persistOutbound.mock.calls).toEqual([
+            expect(h.repositories.messages.persistOutbound.mock.calls).toEqual([
                 [
                     replies.map((reply) => ({ ...reply, contextId: h.story.contextId })),
                     { storyId: h.story.id },
@@ -1210,10 +1183,17 @@ describe('PipelineEngine', () => {
                     { messageContextId: externalIds[index] },
                 ]),
             );
-            expect(h.transactionRepositories.messages.markAllSuccess.mock.calls).toEqual([
+            expect(h.repositories.messages.markAllSuccess.mock.calls).toEqual([
                 [h.incoming, { storyId: h.story.id }],
             ]);
-            expect(h.transactionRepositories.messages.markSuccess).not.toHaveBeenCalled();
+            expect(h.transactionManager.getRepositoryRequests()).toEqual([
+                StoryRepository,
+                LoggedIOMessageRepository,
+                LLMConversationMessageRepository,
+                CharacterRepository,
+                PlaceRepository,
+                ChapterRepository,
+            ]);
         });
 
         test('waits for commit, delivery, and returned message ID storage', async () => {
@@ -1239,32 +1219,35 @@ describe('PipelineEngine', () => {
                 sendStarted.resolve(undefined);
                 return sent.promise;
             });
-            h.transactionRepositories.messages.persistOutbound.mockImplementationOnce(() => {
+            h.repositories.messages.persistOutbound.mockImplementationOnce(() => {
                 persistenceStarted.resolve(undefined);
                 return persisted.promise;
             });
-            h.transactionRepositories.messages.markAllSuccess.mockImplementationOnce(() => {
+            h.repositories.messages.markAllSuccess.mockImplementationOnce(() => {
                 acknowledgementStarted.resolve(undefined);
                 return acknowledged.promise;
             });
-            h.transactionRepositories.conversations.create.mockImplementationOnce(() => {
+            h.repositories.conversations.create.mockImplementationOnce(() => {
                 llmPersistenceStarted.resolve(undefined);
                 return llmPersisted.promise;
             });
-            h.runInTransaction.mockImplementationOnce(async (action) => {
-                const result = await action(h.transactionManager);
-                transactionCompleted.resolve(undefined);
-                await commit.promise;
-                return result;
+            h.engine = h.createEngine({
+                ...h.entityManager,
+                async runInTransaction<T>(action: (em: EntityManager) => Promise<T>): Promise<T> {
+                    const result = await h.entityManager.runInTransaction(action);
+                    transactionCompleted.resolve(undefined);
+                    await commit.promise;
+                    return result;
+                },
             });
 
             const handling = h.engine.handle(h.input).then(completed);
             await acknowledgementStarted.promise;
             expect(h.send).not.toHaveBeenCalled();
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             acknowledged.resolve(undefined);
             await llmPersistenceStarted.promise;
-            expect(h.transactionRepositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
             expect(h.send).not.toHaveBeenCalled();
             expect(completed).not.toHaveBeenCalled();
             llmPersisted.resolve([]);
@@ -1285,13 +1268,13 @@ describe('PipelineEngine', () => {
             idStored.resolve(undefined);
             await handling;
             expect(completed).toHaveBeenCalledTimes(1);
-            expect(h.runInTransaction).toHaveBeenCalledTimes(1);
+            expect(h.entityManager.getTransactionCount()).toBe(1);
 
             const calls = [
-                h.transactionRepositories.stories.update,
-                h.transactionRepositories.messages.markAllSuccess,
-                h.transactionRepositories.conversations.create,
-                h.transactionRepositories.messages.persistOutbound,
+                h.repositories.stories.update,
+                h.repositories.messages.markAllSuccess,
+                h.repositories.conversations.create,
+                h.repositories.messages.persistOutbound,
                 h.send,
                 h.repositories.messages.markSuccess,
             ];
@@ -1306,7 +1289,7 @@ describe('PipelineEngine', () => {
                 createLoggedMessage({ id: 10, type: 'outbound', messageContextId: null }),
                 createLoggedMessage({ id: 11, type: 'outbound', messageContextId: null }),
             ];
-            h.transactionRepositories.messages.persistOutbound.mockResolvedValue(loggedMessages);
+            h.repositories.messages.persistOutbound.mockResolvedValue(loggedMessages);
             const sendStarted = Promise.withResolvers<undefined>();
             const sent = Promise.withResolvers<Id>();
             const updateStarted = Promise.withResolvers<undefined>();
@@ -1339,21 +1322,36 @@ describe('PipelineEngine', () => {
                 'propagates external ID storage failures and stops subsequent sends: %s',
                 async (stage) => {
                     const h = createHarness();
-                    h.transactionRepositories.messages.persistOutbound.mockResolvedValue([
-                        createLoggedMessage({ id: 10, type: 'outbound', messageContextId: null }),
-                        createLoggedMessage({ id: 11, type: 'outbound', messageContextId: null }),
-                    ]);
-                    const error = new Error('External ID storage failed');
-                    if (stage === 'lookup') {
-                        h.getRepository
-                            .mockResolvedValueOnce(h.repositories.messages)
-                            .mockResolvedValueOnce(h.repositories.stories)
-                            .mockRejectedValueOnce(error);
-                    } else {
+                    h.repositories.messages.persistOutbound.mockImplementationOnce(() => {
+                        if (stage === 'lookup') {
+                            Reflect.deleteProperty(
+                                h.repositoriesByToken,
+                                LoggedIOMessageRepository,
+                            );
+                        }
+                        return Promise.resolve([
+                            createLoggedMessage({
+                                id: 10,
+                                type: 'outbound',
+                                messageContextId: null,
+                            }),
+                            createLoggedMessage({
+                                id: 11,
+                                type: 'outbound',
+                                messageContextId: null,
+                            }),
+                        ]);
+                    });
+                    const error = new Error(
+                        stage === 'lookup'
+                            ? `Unexpected repository: ${String(LoggedIOMessageRepository)}`
+                            : 'External ID storage failed',
+                    );
+                    if (stage === 'save') {
                         h.repositories.messages.markSuccess.mockRejectedValueOnce(error);
                     }
 
-                    await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                    await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
                     expect(h.send).toHaveBeenCalledTimes(stage === 'lookup' ? 0 : 1);
                     expect(h.repositories.messages.markSuccess).toHaveBeenCalledTimes(
@@ -1389,7 +1387,7 @@ describe('PipelineEngine', () => {
 
                 await expect(h.engine.handle(h.input)).rejects.toBe(error);
 
-                expect(h.getRepository).not.toHaveBeenCalled();
+                expect(h.entityManager.getRepositoryRequests()).toEqual([]);
                 expect(h.operations[0]?.run).not.toHaveBeenCalled();
                 expect(h.send).not.toHaveBeenCalled();
             });
@@ -1398,14 +1396,18 @@ describe('PipelineEngine', () => {
                 'logs and propagates inbound persistence failures: %s',
                 async (stage) => {
                     const h = createHarness();
-                    const error = new Error('Persistence failed');
+                    const error = new Error(
+                        stage === 'lookup'
+                            ? `Unexpected repository: ${String(LoggedIOMessageRepository)}`
+                            : 'Persistence failed',
+                    );
                     if (stage === 'lookup') {
-                        h.getRepository.mockRejectedValueOnce(error);
+                        Reflect.deleteProperty(h.repositoriesByToken, LoggedIOMessageRepository);
                     } else {
                         h.repositories.messages.persistInbound.mockRejectedValueOnce(error);
                     }
 
-                    await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                    await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
                     expect(h.logger.getEntries()).toEqual([
                         {
@@ -1422,7 +1424,7 @@ describe('PipelineEngine', () => {
                         h.repositories.stories.findOrCreateActiveStoryForContextId,
                     ).not.toHaveBeenCalled();
                     expect(h.operations[0]?.run).not.toHaveBeenCalled();
-                    expect(h.runInTransaction).not.toHaveBeenCalled();
+                    expect(h.entityManager.getTransactionCount()).toBe(0);
                     expect(h.send).not.toHaveBeenCalled();
                 },
             );
@@ -1445,7 +1447,7 @@ describe('PipelineEngine', () => {
                     },
                 ]);
                 expect(h.operations[0]?.run).not.toHaveBeenCalled();
-                expect(h.runInTransaction).not.toHaveBeenCalled();
+                expect(h.entityManager.getTransactionCount()).toBe(0);
                 expect(h.send).not.toHaveBeenCalled();
             });
 
@@ -1489,7 +1491,7 @@ describe('PipelineEngine', () => {
                         'Operation failed',
                     ]);
                     expect(second.run).not.toHaveBeenCalled();
-                    expect(h.runInTransaction).not.toHaveBeenCalled();
+                    expect(h.entityManager.getTransactionCount()).toBe(0);
                     expect(h.send).not.toHaveBeenCalled();
                 },
             );
@@ -1506,50 +1508,77 @@ describe('PipelineEngine', () => {
                 'persist outgoing',
             ] as const)('logs storage failures without sending: %s', async (stage) => {
                 const h = createHarness();
-                const error = new Error(`Failed: ${stage}`);
+                const missingToken =
+                    stage === 'story lookup'
+                        ? StoryRepository
+                        : stage === 'message lookup'
+                          ? LoggedIOMessageRepository
+                          : stage === 'conversation lookup'
+                            ? LLMConversationMessageRepository
+                            : undefined;
+                const error = new Error(
+                    missingToken
+                        ? `Unexpected repository: ${String(missingToken)}`
+                        : `Failed: ${stage}`,
+                );
                 switch (stage) {
                     case 'transaction':
-                        h.runInTransaction.mockRejectedValueOnce(error);
+                        h.engine = h.createEngine({
+                            ...h.entityManager,
+                            runInTransaction() {
+                                return Promise.reject(error);
+                            },
+                        });
                         break;
                     case 'commit':
-                        h.runInTransaction.mockImplementationOnce(async (action) => {
-                            await action(h.transactionManager);
-                            throw error;
+                        h.engine = h.createEngine({
+                            ...h.entityManager,
+                            async runInTransaction<T>(
+                                action: (em: EntityManager) => Promise<T>,
+                            ): Promise<T> {
+                                await h.entityManager.runInTransaction(action);
+                                throw error;
+                            },
                         });
                         break;
                     case 'story lookup':
-                        h.transactionGetRepository.mockRejectedValueOnce(error);
+                        h.repositories.stories.findOrCreateActiveStoryForContextId.mockImplementationOnce(
+                            () => {
+                                Reflect.deleteProperty(h.repositoriesByToken, StoryRepository);
+                                return Promise.resolve(h.story);
+                            },
+                        );
                         break;
                     case 'update':
-                        h.transactionRepositories.stories.update.mockRejectedValueOnce(error);
+                        h.repositories.stories.update.mockRejectedValueOnce(error);
                         break;
                     case 'message lookup':
-                        h.transactionGetRepository
-                            .mockResolvedValueOnce(h.transactionRepositories.stories)
-                            .mockRejectedValueOnce(error);
+                        h.repositories.messages.persistInbound.mockImplementationOnce(() => {
+                            Reflect.deleteProperty(
+                                h.repositoriesByToken,
+                                LoggedIOMessageRepository,
+                            );
+                            return Promise.resolve(h.incoming);
+                        });
                         break;
                     case 'mark success':
-                        h.transactionRepositories.messages.markAllSuccess.mockRejectedValueOnce(
-                            error,
-                        );
+                        h.repositories.messages.markAllSuccess.mockRejectedValueOnce(error);
                         break;
                     case 'persist outgoing':
-                        h.transactionRepositories.messages.persistOutbound.mockRejectedValueOnce(
-                            error,
-                        );
+                        h.repositories.messages.persistOutbound.mockRejectedValueOnce(error);
                         break;
                     case 'conversation lookup':
-                        h.transactionGetRepository
-                            .mockResolvedValueOnce(h.transactionRepositories.stories)
-                            .mockResolvedValueOnce(h.transactionRepositories.messages)
-                            .mockRejectedValueOnce(error);
+                        Reflect.deleteProperty(
+                            h.repositoriesByToken,
+                            LLMConversationMessageRepository,
+                        );
                         break;
                     case 'create conversation':
-                        h.transactionRepositories.conversations.create.mockRejectedValueOnce(error);
+                        h.repositories.conversations.create.mockRejectedValueOnce(error);
                         break;
                 }
 
-                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+                await expect(h.engine.handle(h.input)).rejects.toThrow(error);
 
                 expect(h.logger.getEntries().filter((entry) => entry.level === 'error')).toEqual([
                     {
@@ -1569,12 +1598,14 @@ describe('PipelineEngine', () => {
                     },
                 ]);
                 expect(h.send).not.toHaveBeenCalled();
-                expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
-                expect(h.repositories.conversations.create).not.toHaveBeenCalled();
-                expect(h.transactionRepositories.conversations.create).toHaveBeenCalledTimes(
+                expect(h.entityManager.getRepositoryRequests()).toEqual([
+                    LoggedIOMessageRepository,
+                    StoryRepository,
+                ]);
+                expect(h.repositories.conversations.create).toHaveBeenCalledTimes(
                     ['create conversation', 'persist outgoing', 'commit'].includes(stage) ? 1 : 0,
                 );
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledTimes(
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(
                     [
                         'mark success',
                         'conversation lookup',
@@ -1589,7 +1620,7 @@ describe('PipelineEngine', () => {
 
             test('logs send failures after committing the story and processing state', async () => {
                 const h = createHarness();
-                h.transactionRepositories.messages.persistOutbound.mockResolvedValue([
+                h.repositories.messages.persistOutbound.mockResolvedValue([
                     createLoggedMessage({ id: 10, type: 'outbound', messageContextId: null }),
                     createLoggedMessage({ id: 11, type: 'outbound', messageContextId: null }),
                 ]);
@@ -1600,10 +1631,10 @@ describe('PipelineEngine', () => {
 
                 expect(h.send).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.markSuccess).not.toHaveBeenCalled();
-                expect(h.runInTransaction).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.stories.update).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
-                expect(h.transactionRepositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
+                expect(h.entityManager.getTransactionCount()).toBe(1);
+                expect(h.repositories.stories.update).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.persistOutbound).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
                 expect(h.logger.getEntries().filter((entry) => entry.level === 'error')).toEqual([
                     {
