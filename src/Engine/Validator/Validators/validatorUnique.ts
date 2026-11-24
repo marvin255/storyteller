@@ -1,7 +1,7 @@
-import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
-import { normalizeMessages } from './normalizeMessages.js';
-import type { ValidatorItemResult } from './ValidatorItemResult.js';
-import type { ValidatorListResult } from './ValidatorListResult.js';
+import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
+import { normalizeMessages } from '../normalizeMessages.js';
+import type { ValidatorItemResult } from '../ValidatorItemResult.js';
+import type { ValidatorListResult } from '../ValidatorListResult.js';
 
 /** Keeps the first message for each context and message ID pair. */
 export const validatorUnique = (

@@ -1,6 +1,6 @@
-import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
-import { normalizeMessages } from './normalizeMessages.js';
-import type { ValidatorListResult } from './ValidatorListResult.js';
+import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
+import { normalizeMessages } from '../normalizeMessages.js';
+import type { ValidatorListResult } from '../ValidatorListResult.js';
 
 /** Accepts messages in ascending creation order without changing the input array. */
 export const validatorChronological = (

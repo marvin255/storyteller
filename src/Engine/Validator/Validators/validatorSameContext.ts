@@ -1,7 +1,7 @@
-import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
-import { normalizeMessages } from './normalizeMessages.js';
-import type { ValidatorItemResult } from './ValidatorItemResult.js';
-import type { ValidatorListResult } from './ValidatorListResult.js';
+import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
+import { normalizeMessages } from '../normalizeMessages.js';
+import type { ValidatorItemResult } from '../ValidatorItemResult.js';
+import type { ValidatorListResult } from '../ValidatorListResult.js';
 
 /** Keeps messages whose context matches the first non-nullish message. */
 export const validatorSameContext = (

@@ -1,8 +1,8 @@
 import type { IOMessageInbound } from '../Contracts/IOChannel/IOMessageInbound.js';
-import { validatorChronological } from './Validator/validatorChronological.js';
 import { ValidatorComposite } from './Validator/ValidatorComposite.js';
-import { validatorSameContext } from './Validator/validatorSameContext.js';
-import { validatorUnique } from './Validator/validatorUnique.js';
+import { validatorChronological } from './Validator/Validators/validatorChronological.js';
+import { validatorSameContext } from './Validator/Validators/validatorSameContext.js';
+import { validatorUnique } from './Validator/Validators/validatorUnique.js';
 
 /** Removes nullish, duplicate, and mismatched messages, then sorts by creation time. */
 export const sanitizeMessageArray = (

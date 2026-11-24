@@ -3,10 +3,10 @@ import { describe, expect, test } from '@jest/globals';
 import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
 import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
-import { validatorChronological } from '../../../../src/Engine/Validator/validatorChronological.js';
 import { ValidatorComposite } from '../../../../src/Engine/Validator/ValidatorComposite.js';
-import { validatorSameContext } from '../../../../src/Engine/Validator/validatorSameContext.js';
-import { validatorUnique } from '../../../../src/Engine/Validator/validatorUnique.js';
+import { validatorChronological } from '../../../../src/Engine/Validator/Validators/validatorChronological.js';
+import { validatorSameContext } from '../../../../src/Engine/Validator/Validators/validatorSameContext.js';
+import { validatorUnique } from '../../../../src/Engine/Validator/Validators/validatorUnique.js';
 
 const createMessage = (
     id: string,
