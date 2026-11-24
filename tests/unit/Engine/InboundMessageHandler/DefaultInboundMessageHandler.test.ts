@@ -163,6 +163,7 @@ describe('DefaultInboundMessageHandler', () => {
             await expect(handler.handle(message)).resolves.toEqual({
                 messages: [],
                 contextId: undefined,
+                locale: undefined,
             });
             expect(original.entityManager.getRepositoryRequests()).toEqual([]);
             expect(replacement.entityManager.getRepositoryRequests()).toEqual([
@@ -185,6 +186,38 @@ describe('DefaultInboundMessageHandler', () => {
     });
 
     describe('handle', () => {
+        test.each([
+            {
+                name: 'the first locale when later messages differ',
+                locales: [createLocale('cs'), createLocale('de')],
+                expected: createLocale('cs'),
+            },
+            {
+                name: 'the first non-null locale',
+                locales: [null, null, createLocale('de'), createLocale('cs')],
+                expected: createLocale('de'),
+            },
+            {
+                name: 'undefined when no message has a locale',
+                locales: [null, null],
+                expected: undefined,
+            },
+        ])('returns $name from valid stored messages', async ({ locales, expected }) => {
+            const h = createHarness();
+            const message = createMessage();
+            const messages = locales.map((locale, index) => ({
+                ...createLog(message, index + 1),
+                locale,
+            }));
+            h.repository.persistInbound.mockResolvedValue(messages);
+
+            await expect(h.handler.handle(message)).resolves.toEqual({
+                messages,
+                contextId: message.contextId,
+                locale: expected,
+            });
+        });
+
         test.each([false, true])(
             'stores the complete input before validation (batch: %p)',
             async (batch) => {
@@ -221,6 +254,7 @@ describe('DefaultInboundMessageHandler', () => {
                 await expect(response).resolves.toEqual({
                     messages: stored,
                     contextId: first.contextId,
+                    locale: first.locale,
                 });
                 expect(h.validate.mock.calls).toEqual([[input]]);
                 expect(h.repository.markInvalid).not.toHaveBeenCalled();
@@ -255,6 +289,7 @@ describe('DefaultInboundMessageHandler', () => {
             await expect(h.handler.handle(input)).resolves.toEqual({
                 messages: [secondLog, firstLog],
                 contextId: second.contextId,
+                locale: second.locale,
             });
             expect(h.repository.markInvalid.mock.calls).toEqual([
                 [rejectedLog, 'Rejected by validator'],
@@ -267,7 +302,11 @@ describe('DefaultInboundMessageHandler', () => {
         test('matches both context and message IDs and derives context from valid messages', async () => {
             const h = createHarness();
             const rejected = createMessage();
-            const accepted = { ...rejected, contextId: createId('other-context') };
+            const accepted = {
+                ...rejected,
+                contextId: createId('other-context'),
+                locale: createLocale('cs'),
+            };
             const rejectedLog = createLog(rejected);
             const acceptedLog = createLog(accepted, 2);
             h.repository.persistInbound.mockResolvedValue([rejectedLog, acceptedLog]);
@@ -279,6 +318,7 @@ describe('DefaultInboundMessageHandler', () => {
             await expect(h.handler.handle([rejected, accepted])).resolves.toEqual({
                 messages: [acceptedLog],
                 contextId: accepted.contextId,
+                locale: accepted.locale,
             });
             expect(h.repository.markInvalid.mock.calls).toEqual([[rejectedLog, 'Wrong context']]);
         });
@@ -296,6 +336,7 @@ describe('DefaultInboundMessageHandler', () => {
             await expect(h.handler.handle([message, { ...message }])).resolves.toEqual({
                 messages: [],
                 contextId: undefined,
+                locale: undefined,
             });
             expect(h.repository.markInvalid.mock.calls).toEqual([
                 [stored, 'Duplicate message detected'],
@@ -317,6 +358,7 @@ describe('DefaultInboundMessageHandler', () => {
                 await expect(h.handler.handle(empty ? [] : message)).resolves.toEqual({
                     messages: [],
                     contextId: undefined,
+                    locale: undefined,
                 });
                 expect(h.repository.markInvalid).toHaveBeenCalledTimes(empty ? 0 : 1);
             },
@@ -340,6 +382,7 @@ describe('DefaultInboundMessageHandler', () => {
             await expect(handler.handle(message)).resolves.toEqual({
                 messages: [stored],
                 contextId: message.contextId,
+                locale: message.locale,
             });
         });
 

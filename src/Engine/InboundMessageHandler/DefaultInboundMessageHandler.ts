@@ -37,7 +37,11 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
             }
         }
 
-        return { messages, contextId: messages[0]?.contextId };
+        return {
+            messages,
+            contextId: messages[0]?.contextId,
+            locale: messages.find((message) => message.locale != null)?.locale ?? undefined,
+        };
     }
 
     async markMessagesSuccessful(

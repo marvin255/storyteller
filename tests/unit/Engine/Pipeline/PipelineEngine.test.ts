@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 
 import type { Chapter } from '../../../../src/Contracts/Domain/Chapter/Chapter.js';
 import { ChapterRepository } from '../../../../src/Contracts/Domain/Chapter/ChapterRepository.js';
@@ -17,18 +17,13 @@ import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMes
 import type { EntityManager } from '../../../../src/Contracts/Persistence/EntityManager.js';
 import { createId, type Id } from '../../../../src/Contracts/Shared/Id.js';
 import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
+import { DefaultInboundMessageHandler } from '../../../../src/Engine/InboundMessageHandler/DefaultInboundMessageHandler.js';
+import { PipelineEngine } from '../../../../src/Engine/Pipeline/PipelineEngine.js';
 import type { PipelineOperation } from '../../../../src/Engine/Pipeline/PipelineOperation.js';
 import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
-import type { sanitizeMessageArray as SanitizeMessageArray } from '../../../../src/Engine/sanitizeMessageArray.js';
+import type { ValidatorListResult } from '../../../../src/Engine/Validator/ValidatorListResult.js';
 import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
 import { createTestEntityManager } from '../../../helper/Persistence/createTestEntityManager.js';
-
-const sanitizeMessageArray = jest.fn<typeof SanitizeMessageArray>();
-jest.unstable_mockModule('../../../../src/Engine/sanitizeMessageArray.js', () => ({
-    sanitizeMessageArray,
-}));
-
-const { PipelineEngine } = await import('../../../../src/Engine/Pipeline/PipelineEngine.js');
 
 const createMessage = (name = 'one'): IOMessageInbound => ({
     messageContextId: createId(`message-${name}`),
@@ -66,6 +61,9 @@ const createRepositories = (story: Story) => ({
         create: jest.fn<LLMConversationMessageRepository['create']>().mockResolvedValue([]),
     },
     messages: {
+        markInvalid: jest
+            .fn<LoggedIOMessageRepository['markInvalid']>()
+            .mockResolvedValue(undefined),
         markSuccess: jest
             .fn<LoggedIOMessageRepository['markSuccess']>()
             .mockResolvedValue(undefined),
@@ -112,14 +110,23 @@ const createHarness = (operations = [createOperation()]) => {
     const entityManager = createTestEntityManager(repositoriesByToken);
     const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(createId('external-message'));
     const logger = createTestLogger();
+    const validate = jest
+        .fn<() => ValidatorListResult>()
+        .mockReturnValue({ validItems: [], invalidItems: [] });
+    const inboundMessageHandler = new DefaultInboundMessageHandler(validate, entityManager);
+    const handleIncoming = jest.spyOn(inboundMessageHandler, 'handle');
+    const withEntityManager = jest.spyOn(inboundMessageHandler, 'withEntityManager');
     const createEngine = (manager: EntityManager) =>
-        new PipelineEngine(operations, manager, { send }, logger);
+        new PipelineEngine(operations, manager, inboundMessageHandler, { send }, logger);
     const engine = createEngine(entityManager);
-    sanitizeMessageArray.mockReturnValue([input]);
     repositories.messages.persistInbound.mockResolvedValue(incoming);
 
     return {
         engine,
+        inboundMessageHandler,
+        handleIncoming,
+        withEntityManager,
+        validate,
         operations,
         input,
         incoming,
@@ -141,35 +148,30 @@ const createHarness = (operations = [createOperation()]) => {
 };
 
 describe('PipelineEngine', () => {
-    beforeEach(() => {
-        sanitizeMessageArray.mockReset();
-    });
-
     describe('constructor', () => {
         test('requires at least one operation', () => {
-            const { entityManager, send, logger } = createHarness();
+            const { entityManager, inboundMessageHandler, send, logger } = createHarness();
 
-            expect(() => new PipelineEngine([], entityManager, { send }, logger)).toThrow(
-                'PipelineEngine requires at least one operation to function.',
-            );
+            expect(
+                () =>
+                    new PipelineEngine([], entityManager, inboundMessageHandler, { send }, logger),
+            ).toThrow('PipelineEngine requires at least one operation to function.');
         });
     });
 
     describe('handle', () => {
         test.each([false, true])(
-            'passes the input to the sanitizer and persists only its result (batch: %p)',
+            'passes the original input to the inbound handler (batch: %p)',
             async (batch) => {
                 const h = createHarness();
                 const input = batch ? [createMessage('two'), h.input] : h.input;
-                const sanitized = [createMessage('sanitized')];
-                sanitizeMessageArray.mockReturnValue(sanitized);
 
                 await h.engine.handle(input);
 
-                expect(sanitizeMessageArray).toHaveBeenCalledTimes(1);
-                expect(sanitizeMessageArray).toHaveBeenCalledWith(input);
+                expect(h.handleIncoming).toHaveBeenCalledTimes(1);
+                expect(h.handleIncoming.mock.calls[0]?.[0]).toBe(input);
                 expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
-                expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith(sanitized);
+                expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith(input);
                 expect(
                     h.repositories.stories.findOrCreateActiveStoryForContextId,
                 ).toHaveBeenCalledTimes(1);
@@ -197,6 +199,7 @@ describe('PipelineEngine', () => {
                 runId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
                 contextId: h.input.contextId,
                 storyId: h.story.id,
+                locale: createLocale('en'),
             };
             const operationContext = {
                 story: h.story,
@@ -240,128 +243,100 @@ describe('PipelineEngine', () => {
             ]);
         });
 
-        test.each([
-            { name: 'no persisted messages', messages: [] },
-            ...(['invalid', 'fail', 'success'] as const).map((status) => ({
-                name: `${status} inbound messages`,
-                messages: [createLoggedMessage({ status })],
-            })),
-            { name: 'outbound messages', messages: [createLoggedMessage({ type: 'outbound' })] },
-            ...(['invalid', 'fail', 'success'] as const).map((status) => ({
-                name: `${status} outbound messages`,
-                messages: [createLoggedMessage({ type: 'outbound', status })],
-            })),
-        ])('stops when there are $name', async ({ messages }) => {
+        test('stops when the inbound handler returns no messages', async () => {
             const h = createHarness();
-            sanitizeMessageArray.mockReturnValue([]);
-            h.repositories.messages.persistInbound.mockResolvedValue(messages);
+            h.handleIncoming.mockResolvedValue({
+                messages: [],
+                contextId: h.input.contextId,
+                locale: undefined,
+            });
 
             await h.engine.handle([]);
 
-            expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
-            expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith([]);
-            expect(h.entityManager.getRepositoryRequests()).toHaveLength(1);
+            expect(h.handleIncoming).toHaveBeenCalledWith([]);
+            expect(h.entityManager.getRepositoryRequests()).toEqual([]);
             expect(h.operations[0]?.run).not.toHaveBeenCalled();
             expect(h.entityManager.getTransactionCount()).toBe(0);
+            expect(h.withEntityManager).not.toHaveBeenCalled();
             expect(h.send).not.toHaveBeenCalled();
             expect(h.logger.getEntries()).toEqual([
-                ...messages
-                    .filter((message) => message.status !== 'pending')
-                    .map((message) => ({
-                        level: 'warn',
-                        message: 'Message is not pending',
-                        context: expect.objectContaining({ message }),
-                    })),
-                ...messages
-                    .filter((message) => message.type !== 'inbound')
-                    .map((message) => ({
-                        level: 'warn',
-                        message: 'Message is not inbound',
-                        context: expect.objectContaining({ message }),
-                    })),
                 {
                     level: 'warn',
                     message: 'No messages found to process',
-                    context: expect.objectContaining({ message: [] }),
+                    context: expect.objectContaining({
+                        message: [],
+                        contextId: h.input.contextId,
+                        locale: undefined,
+                    }),
                 },
             ]);
         });
 
         test.each(['invalid', 'fail', 'success'] as const)(
-            'passes only pending inbound messages to operations and marks only those successful (%s excluded)',
+            'uses the inbound handler result without filtering it again (status: %s)',
             async (status) => {
                 const h = createHarness();
                 const handled = createLoggedMessage({ id: 2, status });
                 const outbound = createLoggedMessage({ id: 3, type: 'outbound' });
                 const other = createLoggedMessage({ id: 4 });
-                h.repositories.messages.persistInbound.mockResolvedValue([
-                    handled,
-                    ...h.incoming,
-                    outbound,
-                    other,
-                ]);
+                const messages = [handled, ...h.incoming, outbound, other];
+                h.handleIncoming.mockResolvedValue({
+                    messages,
+                    contextId: h.input.contextId,
+                    locale: createLocale('en'),
+                });
 
                 await h.engine.handle(h.input);
 
-                const expected = [...h.incoming, other];
                 expect(h.operations[0]?.run).toHaveBeenCalledWith({
                     story: h.story,
-                    messages: expected,
+                    messages,
                     logger: h.logger,
                     locale: createLocale('en'),
                 });
                 expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(1);
-                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(expected, {
+                expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(messages, {
                     storyId: h.story.id,
                 });
-                expect(h.logger.getEntries().filter((entry) => entry.level === 'warn')).toEqual([
-                    {
-                        level: 'warn',
-                        message: 'Message is not pending',
-                        context: expect.objectContaining({ message: handled }),
-                    },
-                    {
-                        level: 'warn',
-                        message: 'Message is not inbound',
-                        context: expect.objectContaining({ message: outbound }),
-                    },
-                ]);
+                expect(h.logger.getEntries().filter((entry) => entry.level === 'warn')).toEqual([]);
             },
         );
 
-        test.each([undefined, null, ''])(
-            'stops if the first persisted message has contextId %p',
-            async (contextId) => {
-                const h = createHarness();
-                h.repositories.messages.persistInbound.mockResolvedValue([
-                    { ...createLoggedMessage(), contextId } as unknown as LoggedIOMessage,
-                    createLoggedMessage({ id: 2 }),
-                ]);
+        test('stops when the inbound handler returns no context ID', async () => {
+            const h = createHarness();
+            h.handleIncoming.mockResolvedValue({
+                messages: h.incoming,
+                contextId: undefined,
+                locale: createLocale('en'),
+            });
 
-                await h.engine.handle(h.input);
+            await h.engine.handle(h.input);
 
-                expect(h.entityManager.getRepositoryRequests()).toHaveLength(1);
-                expect(h.operations[0]?.run).not.toHaveBeenCalled();
-                expect(h.entityManager.getTransactionCount()).toBe(0);
-                expect(h.send).not.toHaveBeenCalled();
-                expect(h.logger.getEntries()).toEqual([
-                    {
-                        level: 'warn',
-                        message: 'No context ID found in messages',
-                        context: expect.objectContaining({ message: h.input }),
-                    },
-                ]);
-            },
-        );
+            expect(h.entityManager.getRepositoryRequests()).toEqual([]);
+            expect(h.operations[0]?.run).not.toHaveBeenCalled();
+            expect(h.entityManager.getTransactionCount()).toBe(0);
+            expect(h.send).not.toHaveBeenCalled();
+            expect(h.logger.getEntries()).toEqual([
+                {
+                    level: 'warn',
+                    message: 'No context ID found in messages',
+                    context: expect.objectContaining({
+                        message: h.input,
+                        contextId: undefined,
+                        locale: createLocale('en'),
+                    }),
+                },
+            ]);
+        });
 
-        test('uses the first eligible persisted message to look up the story', async () => {
+        test('uses the context ID supplied by the inbound handler to look up the story', async () => {
             const h = createHarness();
             const contextId = createId('persisted-context');
-            h.repositories.messages.persistInbound.mockResolvedValue([
-                createLoggedMessage({ status: 'success' }),
-                createLoggedMessage({ id: 2, contextId }),
-                createLoggedMessage({ id: 3 }),
-            ]);
+            h.handleIncoming.mockResolvedValue({
+                messages: h.incoming,
+                contextId,
+                locale: createLocale('en'),
+            });
 
             await h.engine.handle(h.input);
 
@@ -373,62 +348,61 @@ describe('PipelineEngine', () => {
             );
         });
 
-        test.each([
-            {
-                name: 'first message locale when later messages differ',
-                locales: [createLocale('cs'), createLocale('de')],
-                expected: createLocale('cs'),
-            },
-            {
-                name: 'first non-null locale after messages without a locale',
-                locales: [null, null, createLocale('de'), createLocale('cs')],
-                expected: createLocale('de'),
-            },
-            {
-                name: 'undefined when no message has a locale',
-                locales: [null, null],
-                expected: undefined,
-            },
-        ])('passes $name to every operation', async ({ locales, expected }) => {
-            const operations = [createOperation(), createOperation()];
-            const h = createHarness(operations);
-            const messages = locales.map((locale, index) =>
-                createLoggedMessage({ id: index + 1, locale }),
-            );
-            h.repositories.messages.persistInbound.mockResolvedValue(messages);
-
-            await h.engine.handle(h.input);
-
-            for (const operation of operations) {
-                expect(operation.run).toHaveBeenCalledTimes(1);
-                expect(operation.run).toHaveBeenCalledWith({
-                    story: h.story,
-                    messages,
-                    logger: h.logger,
-                    locale: expected,
+        test.each([createLocale('cs'), undefined])(
+            'passes the locale supplied by the inbound handler to every operation (%p)',
+            async (locale) => {
+                const operations = [createOperation(), createOperation()];
+                const h = createHarness(operations);
+                h.handleIncoming.mockResolvedValue({
+                    messages: h.incoming,
+                    contextId: h.input.contextId,
+                    locale,
                 });
-            }
-        });
 
-        test('ignores locales from already handled and outbound messages', async () => {
+                await h.engine.handle(h.input);
+
+                for (const operation of operations) {
+                    expect(operation.run).toHaveBeenCalledTimes(1);
+                    expect(operation.run).toHaveBeenCalledWith({
+                        story: h.story,
+                        messages: h.incoming,
+                        logger: h.logger,
+                        locale,
+                    });
+                }
+            },
+        );
+
+        test('processes only messages accepted by the inbound handler validator', async () => {
             const h = createHarness();
+            const rejected = createMessage('rejected');
             const messages = [
                 createLoggedMessage({ id: 3, locale: null }),
                 createLoggedMessage({ id: 4, locale: createLocale('cs') }),
             ];
             h.repositories.messages.persistInbound.mockResolvedValue([
-                createLoggedMessage({ id: 1, status: 'success', locale: createLocale('de') }),
-                createLoggedMessage({ id: 2, type: 'outbound', locale: createLocale('fr') }),
+                createLoggedMessage({ ...rejected, locale: createLocale('de') }),
                 ...messages,
             ]);
+            h.validate.mockReturnValue({
+                validItems: [],
+                invalidItems: [{ message: rejected, isVallid: false, error: 'Rejected' }],
+            });
 
-            await h.engine.handle(h.input);
+            await h.engine.handle([rejected, h.input]);
 
             expect(h.operations[0]?.run).toHaveBeenCalledWith({
                 story: h.story,
                 messages,
                 logger: h.logger,
                 locale: createLocale('cs'),
+            });
+            expect(h.repositories.messages.markInvalid).toHaveBeenCalledWith(
+                expect.objectContaining({ messageContextId: rejected.messageContextId }),
+                'Rejected',
+            );
+            expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(messages, {
+                storyId: h.story.id,
             });
         });
 
@@ -637,6 +611,7 @@ describe('PipelineEngine', () => {
                     CharacterRepository,
                     PlaceRepository,
                     ChapterRepository,
+                    LoggedIOMessageRepository,
                 ]);
                 expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
                 expect(h.repositories.conversations.create).toHaveBeenCalledWith(
@@ -1105,6 +1080,7 @@ describe('PipelineEngine', () => {
                 CharacterRepository,
                 PlaceRepository,
                 ChapterRepository,
+                LoggedIOMessageRepository,
             ]);
             expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
             expect(h.repositories.conversations.create).toHaveBeenCalledWith([]);
@@ -1170,7 +1146,7 @@ describe('PipelineEngine', () => {
                     },
                 ]),
             );
-            expect(h.repositories.messages.persistInbound.mock.calls).toEqual([[[h.input]]]);
+            expect(h.repositories.messages.persistInbound.mock.calls).toEqual([[h.input]]);
             expect(h.repositories.messages.persistOutbound.mock.calls).toEqual([
                 [
                     replies.map((reply) => ({ ...reply, contextId: h.story.contextId })),
@@ -1193,7 +1169,42 @@ describe('PipelineEngine', () => {
                 CharacterRepository,
                 PlaceRepository,
                 ChapterRepository,
+                LoggedIOMessageRepository,
             ]);
+        });
+
+        test('marks messages successful through the transaction-bound inbound handler and awaits completion', async () => {
+            const h = createHarness();
+            const started = Promise.withResolvers<undefined>();
+            const completed = Promise.withResolvers<undefined>();
+            const markMessagesSuccessful = jest
+                .fn<typeof h.inboundMessageHandler.markMessagesSuccessful>()
+                .mockImplementation(() => {
+                    started.resolve(undefined);
+                    return completed.promise;
+                });
+            h.withEntityManager.mockReturnValue({
+                handle: h.handleIncoming,
+                withEntityManager: h.withEntityManager,
+                markMessagesSuccessful,
+            });
+
+            const handling = h.engine.handle(h.input);
+            await started.promise;
+
+            expect(h.withEntityManager.mock.calls).toEqual([[h.transactionManager]]);
+            expect(markMessagesSuccessful.mock.calls).toEqual([
+                [h.incoming, { storyId: h.story.id }],
+            ]);
+            expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
+            expect(h.repositories.conversations.create).not.toHaveBeenCalled();
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.send).not.toHaveBeenCalled();
+
+            completed.resolve(undefined);
+            await handling;
+
+            expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
         });
 
         test('waits for commit, delivery, and returned message ID storage', async () => {
@@ -1378,18 +1389,24 @@ describe('PipelineEngine', () => {
                 },
             );
 
-            test('propagates sanitizer failures before accessing repositories', async () => {
+            test('logs and propagates inbound handler failures before accessing repositories', async () => {
                 const h = createHarness();
-                const error = new Error('Sanitization failed');
-                sanitizeMessageArray.mockImplementationOnce(() => {
-                    throw error;
-                });
+                const error = new Error('Inbound handling failed');
+                h.handleIncoming.mockRejectedValueOnce(error);
 
                 await expect(h.engine.handle(h.input)).rejects.toBe(error);
 
                 expect(h.entityManager.getRepositoryRequests()).toEqual([]);
                 expect(h.operations[0]?.run).not.toHaveBeenCalled();
                 expect(h.send).not.toHaveBeenCalled();
+                expect(h.logger.getEntries()).toEqual([
+                    {
+                        level: 'error',
+                        message: 'Failed to handle inbound messages',
+                        error,
+                        context: expect.objectContaining({ message: h.input }),
+                    },
+                ]);
             });
 
             test.each(['lookup', 'persist'] as const)(
@@ -1412,7 +1429,7 @@ describe('PipelineEngine', () => {
                     expect(h.logger.getEntries()).toEqual([
                         {
                             level: 'error',
-                            message: 'Failed to persist messages',
+                            message: 'Failed to handle inbound messages',
                             error,
                             context: expect.objectContaining({
                                 source: 'PipelineEngine',
