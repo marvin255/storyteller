@@ -480,11 +480,13 @@ describe('PipelineEngine', () => {
                     last,
                 ]);
                 const locale = createLocale('de-DE');
-                h.handleIncoming.mockResolvedValue({
-                    messages: h.incoming,
-                    contextId: h.input.contextId,
-                    locale,
-                });
+                h.handleIncoming
+                    .mockResolvedValueOnce({
+                        messages: h.incoming,
+                        contextId: h.input.contextId,
+                        locale,
+                    })
+                    .mockResolvedValueOnce({ messages: [], contextId: h.input.contextId, locale });
 
                 await h.engine.handle(h.input);
 
@@ -511,6 +513,128 @@ describe('PipelineEngine', () => {
                         })),
                     }),
                 );
+            },
+        );
+
+        test('recursively processes internal message batches until operations produce none', async () => {
+            const operation = createOperation();
+            operation.run
+                .mockResolvedValueOnce({
+                    stopProcessing: true,
+                    internalMessages: ['First internal message', 'Second internal message'],
+                })
+                .mockResolvedValueOnce({
+                    stopProcessing: false,
+                    internalMessages: ['Follow-up internal message'],
+                });
+            const h = createHarness([operation]);
+            const handle = jest.spyOn(h.engine, 'handle');
+            let nextLogId = 1;
+            h.repositories.messages.persistInbound.mockImplementation((messages) =>
+                Promise.resolve(
+                    (Array.isArray(messages) ? messages : [messages]).map((message) =>
+                        createLoggedMessage({ ...message, id: nextLogId++ }),
+                    ),
+                ),
+            );
+
+            await h.engine.handle(h.input);
+
+            expect(handle).toHaveBeenCalledTimes(3);
+            expect(handle).toHaveBeenNthCalledWith(2, [
+                expect.objectContaining({ type: 'internal', content: 'First internal message' }),
+                expect.objectContaining({ type: 'internal', content: 'Second internal message' }),
+            ]);
+            expect(handle).toHaveBeenNthCalledWith(3, [
+                expect.objectContaining({
+                    type: 'internal',
+                    content: 'Follow-up internal message',
+                }),
+            ]);
+            expect(h.handleIncoming.mock.calls).toEqual(handle.mock.calls);
+            expect(h.repositories.messages.persistInbound.mock.calls).toEqual(handle.mock.calls);
+            const recursionLogs = h.logger
+                .getEntries()
+                .filter((entry) => entry.message === 'Recoursively handling internal messages');
+            expect(recursionLogs).toEqual([
+                {
+                    level: 'info',
+                    message: 'Recoursively handling internal messages',
+                    context: expect.objectContaining({
+                        internalMessages: handle.mock.calls[1]?.[0],
+                    }),
+                },
+                {
+                    level: 'info',
+                    message: 'Recoursively handling internal messages',
+                    context: expect.objectContaining({
+                        internalMessages: handle.mock.calls[2]?.[0],
+                    }),
+                },
+            ]);
+            expect(operation.run).toHaveBeenCalledTimes(3);
+            expect(operation.run).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    messages: [
+                        expect.objectContaining({
+                            type: 'internal',
+                            content: 'First internal message',
+                        }),
+                        expect.objectContaining({
+                            type: 'internal',
+                            content: 'Second internal message',
+                        }),
+                    ],
+                }),
+            );
+            expect(operation.run).toHaveBeenNthCalledWith(
+                3,
+                expect.objectContaining({
+                    messages: [
+                        expect.objectContaining({
+                            type: 'internal',
+                            content: 'Follow-up internal message',
+                        }),
+                    ],
+                }),
+            );
+            expect(h.entityManager.getTransactionCount()).toBe(3);
+            expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledTimes(3);
+        });
+
+        test.each(['storage', 'delivery', 'internal persistence'] as const)(
+            'propagates %s failures without further internal processing',
+            async (stage) => {
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        internalMessages: ['Internal message'],
+                    }),
+                ]);
+                const handle = jest.spyOn(h.engine, 'handle');
+                const error = new Error(`Failed ${stage}`);
+                if (stage === 'storage') {
+                    h.repositories.stories.update.mockRejectedValueOnce(error);
+                } else if (stage === 'delivery') {
+                    h.repositories.messages.persistOutbound.mockResolvedValueOnce([
+                        createLoggedMessage({ id: 10, type: 'outbound', messageContextId: null }),
+                    ]);
+                    h.send.mockRejectedValueOnce(error);
+                } else {
+                    h.repositories.messages.persistInbound
+                        .mockResolvedValueOnce(h.incoming)
+                        .mockRejectedValueOnce(error);
+                }
+
+                await expect(h.engine.handle(h.input)).rejects.toBe(error);
+
+                expect(handle).toHaveBeenCalledTimes(stage === 'internal persistence' ? 2 : 1);
+                expect(h.handleIncoming).toHaveBeenCalledTimes(
+                    stage === 'internal persistence' ? 2 : 1,
+                );
+                expect(h.operations[0]?.run).toHaveBeenCalledTimes(1);
+                expect(h.entityManager.getTransactionCount()).toBe(1);
             },
         );
 
@@ -1265,7 +1389,17 @@ describe('PipelineEngine', () => {
         });
 
         test('waits for commit, delivery, and returned message ID storage', async () => {
-            const h = createHarness();
+            const h = createHarness([
+                createOperation({ stopProcessing: false, internalMessages: ['Internal message'] }),
+            ]);
+            const internalPersistenceStarted = Promise.withResolvers<undefined>();
+            const internalPersisted = Promise.withResolvers<LoggedIOMessage[]>();
+            h.repositories.messages.persistInbound
+                .mockResolvedValueOnce(h.incoming)
+                .mockImplementationOnce(() => {
+                    internalPersistenceStarted.resolve(undefined);
+                    return internalPersisted.promise;
+                });
             const sendStarted = Promise.withResolvers<undefined>();
             const sent = Promise.withResolvers<Id>();
             const persistenceStarted = Promise.withResolvers<undefined>();
@@ -1326,14 +1460,29 @@ describe('PipelineEngine', () => {
             ]);
             await transactionCompleted.promise;
             expect(h.send).not.toHaveBeenCalled();
+            expect(h.handleIncoming).toHaveBeenCalledTimes(1);
             expect(completed).not.toHaveBeenCalled();
             commit.resolve(undefined);
             await sendStarted.promise;
+            expect(h.handleIncoming).toHaveBeenCalledTimes(1);
             expect(completed).not.toHaveBeenCalled();
             sent.resolve(createId('external-message'));
             await idStorageStarted.promise;
+            expect(h.handleIncoming).toHaveBeenCalledTimes(1);
+            expect(
+                h.logger
+                    .getEntries()
+                    .some((entry) => entry.message === 'Recoursively handling internal messages'),
+            ).toBe(false);
             expect(completed).not.toHaveBeenCalled();
             idStored.resolve(undefined);
+            await internalPersistenceStarted.promise;
+            expect(h.handleIncoming).toHaveBeenCalledTimes(2);
+            expect(h.logger.getEntries().at(-1)?.message).toBe(
+                'Recoursively handling internal messages',
+            );
+            expect(completed).not.toHaveBeenCalled();
+            internalPersisted.resolve([]);
             await handling;
             expect(completed).toHaveBeenCalledTimes(1);
             expect(h.entityManager.getTransactionCount()).toBe(1);

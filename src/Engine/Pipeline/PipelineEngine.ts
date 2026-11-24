@@ -74,6 +74,7 @@ export class PipelineEngine implements Engine {
         logger.info('Message processing completed', { pipelineResult });
 
         await this.storePipelineResults(messages, pipelineResult, logger);
+        await this.handleInternalMessages(pipelineResult.internalMessages, logger);
     }
 
     /** Delegates inbound persistence and validation to the message handler. */
@@ -252,5 +253,18 @@ export class PipelineEngine implements Engine {
                 throw error;
             }
         }
+    }
+
+    /** Logs and recursively processes internal messages after storing the current run. */
+    private async handleInternalMessages(
+        internalMessages: PipelineResult['internalMessages'],
+        logger: Logger,
+    ): Promise<void> {
+        if (internalMessages.length === 0) {
+            return;
+        }
+
+        logger.info('Recoursively handling internal messages', { internalMessages });
+        await this.handle([...internalMessages]);
     }
 }
