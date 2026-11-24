@@ -17,6 +17,10 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         private readonly entityManager: EntityManager,
     ) {}
 
+    withEntityManager(entityManager: EntityManager): Readonly<InboundMessageHandler> {
+        return new DefaultInboundMessageHandler(this.validator, entityManager);
+    }
+
     async handle(message: IncomingData): Promise<InboundMessageHandlerResponse> {
         const repository = await this.entityManager.getRepository(LoggedIOMessageRepository);
         const storedMessages = await repository.persistInbound(message);

@@ -68,6 +68,55 @@ const createHarness = (withRepository = true) => {
 };
 
 describe('DefaultInboundMessageHandler', () => {
+    describe('withEntityManager', () => {
+        test('returns a new handler even when given the current entity manager', () => {
+            const h = createHarness();
+
+            const handler = h.handler.withEntityManager(h.entityManager);
+
+            expect(handler).toBeInstanceOf(DefaultInboundMessageHandler);
+            expect(handler).not.toBe(h.handler);
+        });
+
+        test('uses the new entity manager and the same validator without changing the original handler', async () => {
+            const original = createHarness();
+            const replacement = createHarness();
+            const message = createMessage();
+            const originalLog = createLog(message);
+            const replacementLog = createLog(message, 2);
+            original.repository.persistInbound.mockResolvedValue([originalLog]);
+            replacement.repository.persistInbound.mockResolvedValue([replacementLog]);
+            original.validate.mockReturnValue({
+                validItems: [],
+                invalidItems: [invalid(message, 'Rejected by original validator')],
+            });
+
+            const handler = original.handler.withEntityManager(replacement.entityManager);
+
+            await expect(handler.handle(message)).resolves.toEqual({
+                messages: [],
+                contextId: undefined,
+            });
+            expect(original.entityManager.getRepositoryRequests()).toEqual([]);
+            expect(replacement.entityManager.getRepositoryRequests()).toEqual([
+                LoggedIOMessageRepository,
+            ]);
+            expect(replacement.repository.persistInbound.mock.calls).toEqual([[message]]);
+            expect(replacement.repository.markInvalid.mock.calls).toEqual([
+                [replacementLog, 'Rejected by original validator'],
+            ]);
+
+            await original.handler.handle(message);
+
+            expect(original.repository.persistInbound.mock.calls).toEqual([[message]]);
+            expect(original.repository.markInvalid.mock.calls).toEqual([
+                [originalLog, 'Rejected by original validator'],
+            ]);
+            expect(replacement.repository.persistInbound).toHaveBeenCalledTimes(1);
+            expect(original.validate.mock.calls).toEqual([[message], [message]]);
+        });
+    });
+
     describe('handle', () => {
         test.each([false, true])(
             'stores the complete input before validation (batch: %p)',
