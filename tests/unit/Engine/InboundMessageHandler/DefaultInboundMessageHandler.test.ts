@@ -52,7 +52,9 @@ const createHarness = (withRepository = true) => {
             .fn<LoggedIOMessageRepository['markInvalid']>()
             .mockResolvedValue(undefined),
         markSuccess: jest.fn<LoggedIOMessageRepository['markSuccess']>(),
-        markAllSuccess: jest.fn<LoggedIOMessageRepository['markAllSuccess']>(),
+        markAllSuccess: jest
+            .fn<LoggedIOMessageRepository['markAllSuccess']>()
+            .mockResolvedValue(undefined),
     } satisfies LoggedIOMessageRepository;
     const entityManager = withRepository
         ? createTestEntityManager(LoggedIOMessageRepository, repository)
@@ -68,6 +70,71 @@ const createHarness = (withRepository = true) => {
 };
 
 describe('DefaultInboundMessageHandler', () => {
+    describe('markMessagesSuccessful', () => {
+        test.each([
+            undefined,
+            {},
+            { storyId: 42 },
+            { userId: createId('other-user') },
+            { storyId: 42, userId: createId('other-user') },
+            { storyId: null, userId: null },
+        ])('delegates the messages and optional updates unchanged (%p)', async (updates) => {
+            const h = createHarness();
+            const messages = [createLog(createMessage()), createLog(createMessage('two'), 2)];
+
+            await expect(
+                h.handler.markMessagesSuccessful(messages, updates),
+            ).resolves.toBeUndefined();
+
+            expect(h.entityManager.getRepositoryRequests()).toEqual([LoggedIOMessageRepository]);
+            expect(h.repository.markAllSuccess.mock.calls).toEqual([[messages, updates]]);
+            expect(h.repository.markAllSuccess.mock.calls[0]?.[0]).toBe(messages);
+            expect(h.repository.markAllSuccess.mock.calls[0]?.[1]).toBe(updates);
+            expect(h.repository.persistInbound).not.toHaveBeenCalled();
+            expect(h.validate).not.toHaveBeenCalled();
+        });
+
+        test('delegates empty messages without updates', async () => {
+            const h = createHarness();
+
+            await h.handler.markMessagesSuccessful([]);
+
+            expect(h.repository.markAllSuccess.mock.calls).toEqual([[[], undefined]]);
+        });
+
+        test('uses the entity manager supplied through withEntityManager', async () => {
+            const original = createHarness();
+            const replacement = createHarness();
+            const messages = [createLog(createMessage())];
+            const handler = original.handler.withEntityManager(replacement.entityManager);
+
+            await handler.markMessagesSuccessful(messages, { storyId: 42 });
+
+            expect(replacement.repository.markAllSuccess.mock.calls).toEqual([
+                [messages, { storyId: 42 }],
+            ]);
+            expect(original.entityManager.getRepositoryRequests()).toEqual([]);
+            expect(original.repository.markAllSuccess).not.toHaveBeenCalled();
+        });
+
+        test.each(['repository', 'status update'] as const)(
+            'propagates errors from %s',
+            async (stage) => {
+                const h = createHarness(stage !== 'repository');
+                const error = new Error(
+                    stage === 'repository'
+                        ? `Unexpected repository: ${String(LoggedIOMessageRepository)}`
+                        : 'Failed status update',
+                );
+                h.repository.markAllSuccess.mockRejectedValue(error);
+
+                await expect(
+                    h.handler.markMessagesSuccessful([createLog(createMessage())]),
+                ).rejects.toThrow(error);
+            },
+        );
+    });
+
     describe('withEntityManager', () => {
         test('returns a new handler even when given the current entity manager', () => {
             const h = createHarness();

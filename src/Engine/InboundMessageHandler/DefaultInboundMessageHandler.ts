@@ -40,6 +40,14 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         return { messages, contextId: messages[0]?.contextId };
     }
 
+    async markMessagesSuccessful(
+        messages: LoggedIOMessage[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
+    ): Promise<void> {
+        const repository = await this.entityManager.getRepository(LoggedIOMessageRepository);
+        return repository.markAllSuccess(messages, updates);
+    }
+
     private getInvalidItems(message: IncomingData): Map<string, ValidatorItemResult> {
         const validationResult = this.runValidator(message);
         return new Map(
