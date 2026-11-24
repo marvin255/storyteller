@@ -136,6 +136,7 @@ export class PipelineEngine implements Engine {
             ...context,
             logger: operationLogger,
         };
+
         const loggerContext = {
             story: operationContext.story,
             messages: operationContext.messages,
