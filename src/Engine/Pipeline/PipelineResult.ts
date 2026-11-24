@@ -40,28 +40,13 @@ export function addOperationResultToPipelineResult(
     operationContext: PipelineOperationContext,
 ): Readonly<PipelineResult> {
     const story = pipelineResult.updatedStory;
+
     return {
         updatedStory: { ...story, ...operationResult.storyChanges },
         internalMessages: [
             ...pipelineResult.internalMessages,
-            ...(operationResult.internalMessages ?? []).map(
-                (content): IOMessageInbound & { type: 'internal' } => {
-                    if (operationContext.locale === undefined) {
-                        throw new Error(
-                            'Cannot create internal messages without an operation locale',
-                        );
-                    }
-
-                    return {
-                        type: 'internal',
-                        messageContextId: createRandomId(),
-                        contextId: story.contextId,
-                        userId: createId('internal'),
-                        content,
-                        locale: operationContext.locale,
-                        createdAt: new Date(),
-                    };
-                },
+            ...(operationResult.internalMessages ?? []).map((content) =>
+                createInternalMessage(content, story.contextId, operationContext.locale),
             ),
         ],
         outboundMessages: [
@@ -99,5 +84,26 @@ export function addOperationResultToPipelineResult(
                 storyId: story.id,
             })),
         ],
+    };
+}
+
+/** Creates an internal inbound message from operation content and message metadata. */
+function createInternalMessage(
+    content: IOMessageInbound['content'],
+    contextId: IOMessageInbound['contextId'],
+    locale: PipelineOperationContext['locale'],
+): PipelineResult['internalMessages'][number] {
+    if (locale === undefined) {
+        throw new Error('Cannot create internal messages without an operation locale');
+    }
+
+    return {
+        type: 'internal',
+        messageContextId: createRandomId(),
+        contextId,
+        userId: createId('internal'),
+        content,
+        locale,
+        createdAt: new Date(),
     };
 }
