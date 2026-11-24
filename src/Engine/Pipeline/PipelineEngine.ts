@@ -48,6 +48,7 @@ export class PipelineEngine implements Engine {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
 
         const { messages, contextId, locale } = await this.handleIncomingMessages(message, logger);
+
         logger = logger.child({ contextId, locale });
 
         if (messages.length === 0) {
