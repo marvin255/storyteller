@@ -89,6 +89,14 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         return rows.map(convertKyselyToDomain);
     }
 
+    async markInvalid(message: LoggedIOMessage, statusReason: string | null): Promise<void> {
+        await this.db
+            .updateTable(LOGGED_IO_MESSAGE_TABLE)
+            .set({ status: 'invalid', statusReason })
+            .where('id', '=', message.id)
+            .execute();
+    }
+
     async persistOutbound(
         messages:
             | Omit<IOMessageOutbound, 'messageLocalId'>
