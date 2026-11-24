@@ -36,7 +36,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
     const inboundMessage = {
         ...outboundMessage,
         type: 'inbound',
-    } satisfies IOMessageInbound & Pick<LoggedIOMessage, 'type'>;
+    } satisfies IOMessageInbound;
 
     beforeEach(async () => {
         for (const contextId of Object.values(contextIds)) {
@@ -249,6 +249,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
 
     describe('persistInbound', () => {
         const message: IOMessageInbound = {
+            type: inboundMessage.type,
             messageContextId: inboundMessage.messageContextId,
             contextId: inboundMessage.contextId,
             userId: inboundMessage.userId,
@@ -257,42 +258,47 @@ describe('KyselyLoggedIOMessageRepository', () => {
             createdAt: inboundMessage.createdAt,
         };
 
-        test('logs a single inbound message as pending without linking an active story', async () => {
-            await createInDb(STORY_TABLE, {
-                contextId: message.contextId,
-                status: 'new',
-            });
-            const repository = new KyselyLoggedIOMessageRepository(database());
+        test.each(['inbound', 'internal'] as const)(
+            'logs a single %s message as pending without linking an active story',
+            async (type) => {
+                const input = { ...message, type };
+                await createInDb(STORY_TABLE, {
+                    contextId: message.contextId,
+                    status: 'new',
+                });
+                const repository = new KyselyLoggedIOMessageRepository(database());
 
-            const logged = await repository.persistInbound(message);
+                const logged = await repository.persistInbound(input);
 
-            expect(logged).toEqual([
-                {
-                    ...message,
-                    id: expect.any(Number),
-                    type: 'inbound',
-                    storyId: null,
-                    status: 'pending',
-                    statusReason: null,
-                },
-            ]);
-            expect(logged[0]?.id).toBeGreaterThan(0);
-            await expect(repository.persistInbound(message)).resolves.toEqual(logged);
-            await expect(
-                selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
-            ).resolves.toEqual(logged);
-        });
+                expect(logged).toEqual([
+                    {
+                        ...input,
+                        id: expect.any(Number),
+                        storyId: null,
+                        status: 'pending',
+                        statusReason: null,
+                    },
+                ]);
+                expect(logged[0]?.id).toBeGreaterThan(0);
+                await expect(repository.persistInbound(input)).resolves.toEqual(logged);
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { contextId: message.contextId }),
+                ).resolves.toEqual(logged);
+            },
+        );
 
         test('deduplicates a batch using its first values and returns messages by creation time', async () => {
-            const earlier = {
+            const earlier: IOMessageInbound = {
                 ...message,
+                type: 'internal',
                 messageContextId: createId('earlier-message'),
                 content: 'Earlier message.',
                 locale: createLocale('de-DE'),
                 createdAt: new Date('2025-12-31T23:59:59.678Z'),
             };
-            const duplicate = {
+            const duplicate: IOMessageInbound = {
                 ...message,
+                type: 'internal',
                 userId: createId('changed-user'),
                 content: 'Duplicate content.',
                 locale: createLocale('fr-FR'),
@@ -306,7 +312,6 @@ describe('KyselyLoggedIOMessageRepository', () => {
                 [earlier, message].map((item) => ({
                     ...item,
                     id: expect.any(Number),
-                    type: 'inbound',
                     storyId: null,
                     status: 'pending',
                     statusReason: null,
@@ -433,7 +438,7 @@ describe('KyselyLoggedIOMessageRepository', () => {
     });
 
     describe('persistInbound edge cases', () => {
-        test.each([inboundMessage])(
+        test.each([inboundMessage, { ...inboundMessage, type: 'internal' } as const])(
             'persists a single $type message and returns it in an array',
             async (message) => {
                 const repository = new KyselyLoggedIOMessageRepository(database());

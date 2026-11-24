@@ -10,6 +10,7 @@ const createMessage = (
     createdAt: string,
     contextId = 'session-one',
 ): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(messageContextId),
     contextId: createId(contextId),
     userId: createId('user-one'),
@@ -19,8 +20,9 @@ const createMessage = (
 });
 
 describe('sanitizeMessageArray', () => {
-    test('accepts inbound messages without a direction field', () => {
+    test.each(['inbound', 'internal'] as const)('preserves the %s message type', (type) => {
         const message: IOMessageInbound = {
+            type,
             messageContextId: createId('inbound-message'),
             contextId: createId('session-one'),
             userId: createId('user-one'),

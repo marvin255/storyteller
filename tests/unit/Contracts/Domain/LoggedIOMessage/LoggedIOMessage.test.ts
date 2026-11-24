@@ -23,13 +23,14 @@ const createMessage = (type: LoggedIOMessage['type']): LoggedIOMessage => ({
 });
 
 describe('convertToIOMessageInbound', () => {
-    test('returns only inbound fields without changing the log', () => {
-        const message = createMessage('inbound');
+    test.each(['inbound', 'internal'] as const)('converts a %s log without changing it', (type) => {
+        const message = createMessage(type);
         const original = { ...message };
 
         const converted = convertToIOMessageInbound(message);
 
         expect(converted).toEqual({
+            type,
             messageContextId: message.messageContextId,
             contextId: message.contextId,
             userId: message.userId,
@@ -45,7 +46,7 @@ describe('convertToIOMessageInbound', () => {
         const message = { ...createMessage('inbound'), type } as unknown as LoggedIOMessage;
 
         expect(() => convertToIOMessageInbound(message)).toThrow(
-            `Cannot convert to IOMessageInbound: expected type "inbound", received "${String(type)}"`,
+            `Cannot convert to IOMessageInbound: expected type "inbound" or "internal", received "${String(type)}"`,
         );
     });
 
@@ -101,7 +102,7 @@ describe('convertToIOMessageOutbound', () => {
         expect(message).toEqual(original);
     });
 
-    test.each(['inbound', 'invalid', null, undefined])('rejects type %p', (type) => {
+    test.each(['inbound', 'internal', 'invalid', null, undefined])('rejects type %p', (type) => {
         const message = { ...createMessage('outbound'), type } as unknown as LoggedIOMessage;
 
         expect(() => convertToIOMessageOutbound(message)).toThrow(

@@ -7,6 +7,7 @@ import { createLocale } from '../../../src/Contracts/Shared/Locale.js';
 import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 
 const createMessage = (messageContextId: string): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(messageContextId),
     contextId: createId(`context-${messageContextId}`),
     userId: createId(`user-${messageContextId}`),

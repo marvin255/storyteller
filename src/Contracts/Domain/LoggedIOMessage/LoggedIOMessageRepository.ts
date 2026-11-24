@@ -3,10 +3,10 @@ import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
-/** Stores inbound and outbound message logs. */
+/** Stores inbound, internal, and outbound message logs. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts missing inbound logs as pending, with no story.
+     * Inserts missing inbound or internal logs as pending, preserving their type, with no story.
      * Returns new and existing logs in creation order.
      */
     persistInbound(messages: IOMessageInbound | IOMessageInbound[]): Promise<LoggedIOMessage[]>;

@@ -4,6 +4,7 @@ import { createId, type Id } from '../../Shared/Id.js';
 import type { Locale } from '../../Shared/Locale.js';
 import type { Story } from '../Story/Story.js';
 import type { LoggedIOMessageStatus } from './LoggedIOMessageStatus.js';
+import type { LoggedIOMessageType } from './LoggedIOMessageType.js';
 
 /** A persisted message with an optional story and engine processing state. */
 export interface LoggedIOMessage {
@@ -17,8 +18,8 @@ export interface LoggedIOMessage {
     userId: Id | null;
     /** Linked story ID, or null if unassigned. */
     storyId: Story['id'] | null;
-    /** Message direction relative to the engine. */
-    type: 'inbound' | 'outbound';
+    /** Message type relative to the engine. */
+    type: LoggedIOMessageType;
     /** Message content. */
     content: string;
     /** Message locale, or null if unknown. */
@@ -31,11 +32,11 @@ export interface LoggedIOMessage {
     createdAt: Date;
 }
 
-/** Converts an inbound log to an incoming message. */
+/** Converts an inbound or internal log to an incoming message. */
 export function convertToIOMessageInbound(message: LoggedIOMessage): IOMessageInbound {
-    if (message.type !== 'inbound') {
+    if (message.type !== 'inbound' && message.type !== 'internal') {
         throw new Error(
-            `Cannot convert to IOMessageInbound: expected type "inbound", received "${message.type}"`,
+            `Cannot convert to IOMessageInbound: expected type "inbound" or "internal", received "${message.type}"`,
         );
     }
 
@@ -52,6 +53,7 @@ export function convertToIOMessageInbound(message: LoggedIOMessage): IOMessageIn
     }
 
     return {
+        type: message.type,
         messageContextId: message.messageContextId,
         contextId: message.contextId,
         userId: message.userId,

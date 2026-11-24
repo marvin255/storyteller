@@ -13,6 +13,7 @@ import type { ValidatorListResult } from '../../../../src/Engine/Validator/Valid
 import { createTestEntityManager } from '../../../helper/Persistence/createTestEntityManager.js';
 
 const createMessage = (name = 'one'): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(`message-${name}`),
     contextId: createId('context-one'),
     userId: createId('user-one'),
@@ -24,7 +25,6 @@ const createMessage = (name = 'one'): IOMessageInbound => ({
 const createLog = (message: IOMessageInbound, id = 1): LoggedIOMessage => ({
     ...message,
     id,
-    type: 'inbound',
     storyId: null,
     status: 'pending',
     statusReason: null,
@@ -218,12 +218,17 @@ describe('DefaultInboundMessageHandler', () => {
             });
         });
 
-        test.each([false, true])(
-            'stores the complete input before validation (batch: %p)',
-            async (batch) => {
+        test.each([
+            { type: 'inbound', batch: false },
+            { type: 'internal', batch: false },
+            { type: 'inbound', batch: true },
+            { type: 'internal', batch: true },
+        ] as const)(
+            'stores the complete $type input before validation (batch: $batch)',
+            async ({ type, batch }) => {
                 const h = createHarness();
-                const first = createMessage();
-                const second = createMessage('two');
+                const first = { ...createMessage(), type };
+                const second: IOMessageInbound = { ...createMessage('two'), type: 'internal' };
                 const input = batch ? [first, second] : first;
                 const stored = batch
                     ? [createLog(first), createLog(second, 2)]
@@ -265,7 +270,7 @@ describe('DefaultInboundMessageHandler', () => {
             const h = createHarness();
             const first = createMessage('first');
             const second = createMessage('second');
-            const rejected = createMessage('rejected');
+            const rejected: IOMessageInbound = { ...createMessage('rejected'), type: 'internal' };
             const withoutReason = createMessage('no-reason');
             const firstLog = createLog(first);
             const secondLog = createLog(second, 2);

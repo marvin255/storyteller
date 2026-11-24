@@ -13,6 +13,7 @@ const createMessage = (
     contextId = 'context',
     createdAt = '2026-01-01T00:00:00Z',
 ): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(id),
     contextId: createId(contextId),
     userId: createId('user'),

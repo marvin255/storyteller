@@ -26,6 +26,7 @@ import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
 import { createTestEntityManager } from '../../../helper/Persistence/createTestEntityManager.js';
 
 const createMessage = (name = 'one'): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(`message-${name}`),
     contextId: createId('context-one'),
     userId: createId('user-one'),

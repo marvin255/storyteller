@@ -10,7 +10,7 @@ import type { InboundMessageHandlerResponse } from './InboundMessageHandlerRespo
 
 type IncomingData = IOMessageInbound | IOMessageInbound[];
 
-/** Persists inbound messages before validating them, without logging. */
+/** Persists inbound and internal messages with their supplied type before validating them. */
 export class DefaultInboundMessageHandler implements InboundMessageHandler {
     constructor(
         private readonly validator: Validator,

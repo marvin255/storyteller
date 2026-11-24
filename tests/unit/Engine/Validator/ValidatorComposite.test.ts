@@ -8,6 +8,7 @@ import { ValidatorComposite } from '../../../../src/Engine/Validator/ValidatorCo
 import type { ValidatorItemResult } from '../../../../src/Engine/Validator/ValidatorItemResult.js';
 
 const createMessage = (id: string): IOMessageInbound => ({
+    type: 'inbound',
     messageContextId: createId(id),
     contextId: createId('context'),
     userId: createId('user'),

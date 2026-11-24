@@ -58,7 +58,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             locale: message.locale,
             createdAt: message.createdAt,
             storyId: null,
-            type: 'inbound',
+            type: message.type,
             status: 'pending',
         }));
 
