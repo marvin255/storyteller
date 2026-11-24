@@ -212,6 +212,7 @@ describe('PipelineEngine', () => {
                 characters: [],
                 places: [],
                 outboundMessages: [],
+                internalMessages: [],
                 llmConversationMessages: [],
                 updatedStory: h.story,
             };
@@ -460,6 +461,60 @@ describe('PipelineEngine', () => {
         });
 
         test.each([false, true])(
+            'converts internal messages in operation order using the operation context (stop early: %p)',
+            async (stopProcessing) => {
+                const last = createOperation({
+                    stopProcessing: false,
+                    internalMessages: ['Last internal message'],
+                });
+                const h = createHarness([
+                    createOperation({
+                        stopProcessing: false,
+                        internalMessages: ['First internal message'],
+                    }),
+                    createOperation(),
+                    createOperation({
+                        stopProcessing,
+                        internalMessages: ['Second internal message', ''],
+                    }),
+                    last,
+                ]);
+                const locale = createLocale('de-DE');
+                h.handleIncoming.mockResolvedValue({
+                    messages: h.incoming,
+                    contextId: h.input.contextId,
+                    locale,
+                });
+
+                await h.engine.handle(h.input);
+
+                expect(last.run).toHaveBeenCalledTimes(stopProcessing ? 0 : 1);
+                const contents = ['First internal message', 'Second internal message', ''];
+                if (!stopProcessing) {
+                    contents.push('Last internal message');
+                }
+                const completion = h.logger
+                    .getEntries()
+                    .find((entry) => entry.message === 'Message processing completed');
+                expect(completion?.context['pipelineResult']).toEqual(
+                    expect.objectContaining({
+                        internalMessages: contents.map((content) => ({
+                            type: 'internal',
+                            messageContextId: expect.stringMatching(
+                                /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+                            ),
+                            contextId: h.story.contextId,
+                            userId: createId('internal'),
+                            content,
+                            locale,
+                            createdAt: expect.any(Date),
+                        })),
+                    }),
+                );
+            },
+        );
+
+        test.each([false, true])(
             'collects outbound messages in operation order (stop early: %p)',
             async (stopProcessing) => {
                 const firstReply: NonNullable<PipelineOperationResult['outboundMessages']>[number] =
@@ -600,6 +655,7 @@ describe('PipelineEngine', () => {
                     places: [],
                     updatedStory: h.story,
                     outboundMessages: [],
+                    internalMessages: [],
                     llmConversationMessages: messages
                         .slice(0, stopProcessing ? 3 : 4)
                         .map((message) => ({ ...message, storyId: h.story.id })),
@@ -1609,6 +1665,7 @@ describe('PipelineEngine', () => {
                                 characters: [],
                                 places: [],
                                 outboundMessages: [],
+                                internalMessages: [],
                                 llmConversationMessages: [],
                                 updatedStory: h.story,
                             },

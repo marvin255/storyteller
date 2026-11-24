@@ -107,12 +107,17 @@ export class PipelineEngine implements Engine {
         let pipelineResult = createPipelineResult(context.story);
 
         for (const operation of this.operations) {
-            const operationResult = await this.runPipelineOperation(operation, {
+            const operationContext: PipelineOperationContext = {
                 ...context,
                 story: pipelineResult.updatedStory,
-            });
+            };
+            const operationResult = await this.runPipelineOperation(operation, operationContext);
 
-            pipelineResult = addOperationResultToPipelineResult(pipelineResult, operationResult);
+            pipelineResult = addOperationResultToPipelineResult(
+                pipelineResult,
+                operationResult,
+                operationContext,
+            );
 
             if (operationResult.stopProcessing) {
                 context.logger.info('Pipeline stopped');

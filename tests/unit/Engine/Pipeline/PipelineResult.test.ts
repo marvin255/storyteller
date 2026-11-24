@@ -1,12 +1,15 @@
 import { describe, expect, test } from '@jest/globals';
 
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
+import type { PipelineOperationContext } from '../../../../src/Engine/Pipeline/PipelineOperationContext.js';
 import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
 import {
     addOperationResultToPipelineResult,
     createPipelineResult,
     type PipelineResult,
 } from '../../../../src/Engine/Pipeline/PipelineResult.js';
+import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
 
 const createResult = (): PipelineResult => ({
     updatedStory: Object.freeze({
@@ -18,6 +21,17 @@ const createResult = (): PipelineResult => ({
     outboundMessages: Object.freeze([
         { content: 'Earlier reply', contextId: createId('context-one') },
     ]),
+    internalMessages: Object.freeze([
+        {
+            type: 'internal',
+            messageContextId: createId('internal-message-one'),
+            contextId: createId('context-one'),
+            userId: createId('user-one'),
+            content: 'Earlier internal message',
+            locale: createLocale('en'),
+            createdAt: new Date('2026-01-01T00:00:00Z'),
+        },
+    ] as const),
     llmConversationMessages: Object.freeze([
         {
             role: 'user',
@@ -36,6 +50,13 @@ const createResult = (): PipelineResult => ({
     ]),
 });
 
+const createOperationContext = (result: PipelineResult): PipelineOperationContext => ({
+    story: result.updatedStory,
+    messages: [],
+    locale: createLocale('cs-CZ'),
+    logger: createTestLogger(),
+});
+
 describe('createPipelineResult', () => {
     test('creates independent empty results for the story', () => {
         const story = createResult().updatedStory;
@@ -46,6 +67,7 @@ describe('createPipelineResult', () => {
         expect(result).toEqual({
             updatedStory: story,
             outboundMessages: [],
+            internalMessages: [],
             llmConversationMessages: [],
             characters: [],
             places: [],
@@ -55,6 +77,7 @@ describe('createPipelineResult', () => {
         expect(result).not.toBe(other);
         expect(result.updatedStory).not.toBe(other.updatedStory);
         expect(result.outboundMessages).not.toBe(other.outboundMessages);
+        expect(result.internalMessages).not.toBe(other.internalMessages);
         expect(result.llmConversationMessages).not.toBe(other.llmConversationMessages);
         expect(result.characters).not.toBe(other.characters);
         expect(result.places).not.toBe(other.places);
@@ -65,10 +88,12 @@ describe('createPipelineResult', () => {
 describe('addOperationResultToPipelineResult', () => {
     test('merges all changes in order into a new result without changing either input', () => {
         const previous = Object.freeze(createResult());
+        const internalMessages = Object.freeze(['Next internal message', '']);
         const operation = Object.freeze<PipelineOperationResult>({
             stopProcessing: false,
             storyChanges: { status: 'closed', currentChapterId: 7 },
             outboundMessages: [{ content: 'Next reply' }],
+            internalMessages,
             llmConversationMessages: [
                 {
                     role: 'assistant',
@@ -91,10 +116,26 @@ describe('addOperationResultToPipelineResult', () => {
         const previousSnapshot = globalThis.structuredClone(previous);
         const operationSnapshot = globalThis.structuredClone(operation);
 
-        const result = addOperationResultToPipelineResult(previous, operation);
+        const context = createOperationContext(previous);
+        const startedAt = Date.now();
+        const result = addOperationResultToPipelineResult(previous, operation, context);
 
         expect(result).toEqual({
             updatedStory: { ...previous.updatedStory, status: 'closed', currentChapterId: 7 },
+            internalMessages: [
+                ...previous.internalMessages,
+                ...internalMessages.map((content) => ({
+                    type: 'internal',
+                    messageContextId: expect.stringMatching(
+                        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+                    ),
+                    contextId: previous.updatedStory.contextId,
+                    userId: createId('internal'),
+                    content,
+                    locale: context.locale,
+                    createdAt: expect.any(Date),
+                })),
+            ],
             outboundMessages: [
                 ...previous.outboundMessages,
                 { content: 'Next reply', contextId: createId('context-one') },
@@ -129,6 +170,13 @@ describe('addOperationResultToPipelineResult', () => {
             ],
         });
         expect(result).not.toBe(previous);
+        expect(result.internalMessages).not.toBe(previous.internalMessages);
+        const newMessages = result.internalMessages.slice(previous.internalMessages.length);
+        expect(new Set(newMessages.map((message) => message.messageContextId)).size).toBe(2);
+        for (const message of newMessages) {
+            expect(message.createdAt.getTime()).toBeGreaterThanOrEqual(startedAt);
+            expect(message.createdAt.getTime()).toBeLessThanOrEqual(Date.now());
+        }
         expect(previous).toEqual(previousSnapshot);
         expect(operation).toEqual(operationSnapshot);
     });
@@ -142,6 +190,7 @@ describe('addOperationResultToPipelineResult', () => {
                       stopProcessing: false,
                       storyChanges: {},
                       outboundMessages: [],
+                      internalMessages: [],
                       llmConversationMessages: [],
                       characters: [],
                       places: [],
@@ -149,16 +198,33 @@ describe('addOperationResultToPipelineResult', () => {
                   }
                 : { stopProcessing: false };
 
-            const result = addOperationResultToPipelineResult(previous, operation);
+            const result = addOperationResultToPipelineResult(previous, operation, {
+                ...createOperationContext(previous),
+                locale: undefined,
+            });
 
             expect(result).toEqual(previous);
             expect(result).not.toBe(previous);
             expect(result.updatedStory).not.toBe(previous.updatedStory);
             expect(result.outboundMessages).not.toBe(previous.outboundMessages);
+            expect(result.internalMessages).not.toBe(previous.internalMessages);
             expect(result.llmConversationMessages).not.toBe(previous.llmConversationMessages);
             expect(result.characters).not.toBe(previous.characters);
             expect(result.places).not.toBe(previous.places);
             expect(result.chapters).not.toBe(previous.chapters);
         },
     );
+
+    test('requires an operation locale when generating internal messages', () => {
+        const previous = createResult();
+        const context = { ...createOperationContext(previous), locale: undefined };
+
+        expect(() =>
+            addOperationResultToPipelineResult(
+                previous,
+                { stopProcessing: false, internalMessages: ['Internal message'] },
+                context,
+            ),
+        ).toThrow('Cannot create internal messages without an operation locale');
+    });
 });
