@@ -27,15 +27,24 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
 export class KyselyStoryRepository implements StoryRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
-    async update(story: Story): Promise<void> {
+    async update(story: Pick<Story, 'id' | 'status' | 'currentChapterId'>): Promise<void> {
         const result = await this.db
             .updateTable(STORY_TABLE)
-            .set({
-                contextId: story.contextId,
+            .set((eb) => ({
                 status: story.status,
                 currentChapterId: story.currentChapterId,
-                storyBarrierAt: story.storyBarrierAt,
-            })
+                storyBarrierAt: eb
+                    .case()
+                    .when(
+                        eb.or([
+                            eb('status', 'is distinct from', story.status),
+                            eb('currentChapterId', 'is distinct from', story.currentChapterId),
+                        ]),
+                    )
+                    .then(sql<Date>`clock_timestamp()`)
+                    .else(eb.ref('storyBarrierAt'))
+                    .end(),
+            }))
             .where('id', '=', story.id)
             .executeTakeFirst();
 
@@ -72,7 +81,7 @@ export class KyselyStoryRepository implements StoryRepository {
 
                 const created = await trx
                     .insertInto(STORY_TABLE)
-                    .values({ contextId, status: 'new' })
+                    .values({ contextId, status: 'new', storyBarrierAt: null })
                     .returningAll()
                     .executeTakeFirstOrThrow();
 

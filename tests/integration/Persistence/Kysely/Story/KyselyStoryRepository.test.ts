@@ -52,35 +52,38 @@ describe('KyselyStoryRepository', () => {
     });
 
     describe('update', () => {
-        test('sets, changes, and clears the story barrier only for the requested story', async () => {
-            const repository = new KyselyStoryRepository(database());
-            const story = await repository.findOrCreateActiveStoryForContextId(contextIds.matching);
-            const unrelated = await createInDb(STORY_TABLE, {
-                contextId: contextIds.other,
-                status: 'new',
-                storyBarrierAt: new Date('2026-01-01T00:00:00Z'),
-            });
+        test.each([null, new Date('2026-01-01T00:00:00Z')])(
+            'preserves the stored barrier %p when status and current chapter are unchanged',
+            async (storyBarrierAt) => {
+                const repository = new KyselyStoryRepository(database());
+                const stored = await createInDb(STORY_TABLE, {
+                    contextId: contextIds.matching,
+                    status: 'new',
+                    storyBarrierAt,
+                });
 
-            for (const storyBarrierAt of [
-                new Date('2026-01-02T00:00:00.123Z'),
-                new Date('2026-01-03T00:00:00.456Z'),
-                null,
-            ]) {
-                const updated: Story = { ...story, storyBarrierAt };
+                for (const suppliedBarrier of [
+                    new Date('2000-01-01T00:00:00Z'),
+                    new Date('2999-01-01T00:00:00Z'),
+                    null,
+                ]) {
+                    const story: Story = {
+                        ...stored,
+                        contextId: contextIds.matching,
+                        storyBarrierAt: suppliedBarrier,
+                    };
 
-                await repository.update(updated);
+                    await repository.update(story);
 
-                await expect(selectFromDb(STORY_TABLE, { id: story.id })).resolves.toEqual([
-                    updated,
-                ]);
-                await expect(
-                    repository.findOrCreateActiveStoryForContextId(contextIds.matching),
-                ).resolves.toEqual(updated);
-                await expect(selectFromDb(STORY_TABLE, { id: unrelated.id })).resolves.toEqual([
-                    unrelated,
-                ]);
-            }
-        });
+                    await expect(selectFromDb(STORY_TABLE, { id: stored.id })).resolves.toEqual([
+                        stored,
+                    ]);
+                    await expect(
+                        repository.findOrCreateActiveStoryForContextId(contextIds.matching),
+                    ).resolves.toEqual(stored);
+                }
+            },
+        );
 
         test('sets, changes, and clears the current chapter only for the requested story', async () => {
             const repository = new KyselyStoryRepository(database());
@@ -103,16 +106,34 @@ describe('KyselyStoryRepository', () => {
             });
 
             for (const currentChapterId of [firstChapter.id, secondChapter.id, null]) {
-                const updated: Story = { ...story, currentChapterId };
+                const unchanged = await db
+                    .updateTable(STORY_TABLE)
+                    .set({ storyBarrierAt: new Date('2000-01-01T00:00:00Z') })
+                    .where('id', '=', story.id)
+                    .returningAll()
+                    .executeTakeFirstOrThrow();
+
+                await repository.update(unchanged);
+
+                await expect(selectFromDb(STORY_TABLE, { id: story.id })).resolves.toEqual([
+                    unchanged,
+                ]);
+                const updated: Story = {
+                    ...story,
+                    currentChapterId,
+                    storyBarrierAt: new Date('2999-01-01T00:00:00Z'),
+                };
+                const startedAt = Date.now();
 
                 await repository.update(updated);
 
-                await expect(selectFromDb(STORY_TABLE, { id: story.id })).resolves.toEqual([
-                    updated,
-                ]);
+                const [saved] = await selectFromDb(STORY_TABLE, { id: story.id });
+                expect(saved).toEqual({ ...updated, storyBarrierAt: expect.any(Date) });
+                expect(saved?.storyBarrierAt?.getTime()).toBeGreaterThanOrEqual(startedAt);
+                expect(saved?.storyBarrierAt?.getTime()).toBeLessThanOrEqual(Date.now());
                 await expect(
                     repository.findOrCreateActiveStoryForContextId(contextIds.matching),
-                ).resolves.toEqual(updated);
+                ).resolves.toEqual(saved);
                 await expect(selectFromDb(STORY_TABLE, { id: unrelated.id })).resolves.toEqual([
                     unrelated,
                 ]);
@@ -125,6 +146,7 @@ describe('KyselyStoryRepository', () => {
                 const stored = await createInDb(STORY_TABLE, {
                     contextId: contextIds.matching,
                     status: status === 'closed' ? 'new' : 'closed',
+                    storyBarrierAt: new Date('2000-01-01T00:00:00Z'),
                 });
                 const sameContextId = await createInDb(STORY_TABLE, {
                     contextId: contextIds.matching,
@@ -135,43 +157,62 @@ describe('KyselyStoryRepository', () => {
                     status: 'new',
                 });
                 const repository = new KyselyStoryRepository(database());
-                const story: Story = { ...stored, contextId: contextIds.matching, status };
+                const story: Story = {
+                    ...stored,
+                    contextId: contextIds.matching,
+                    status,
+                    storyBarrierAt: new Date('2999-01-01T00:00:00Z'),
+                };
+                const startedAt = Date.now();
 
                 await expect(repository.update(story)).resolves.toBeUndefined();
+                const [saved] = await selectFromDb(STORY_TABLE, { id: story.id });
+                expect(saved).toEqual({ ...story, storyBarrierAt: expect.any(Date) });
+                expect(saved?.storyBarrierAt?.getTime()).toBeGreaterThanOrEqual(startedAt);
+                expect(saved?.storyBarrierAt?.getTime()).toBeLessThanOrEqual(Date.now());
                 await repository.update(story);
 
                 const matching = await selectFromDb(STORY_TABLE, {
                     contextId: contextIds.matching,
                 });
                 expect(matching).toHaveLength(2);
-                expect(matching).toEqual(expect.arrayContaining([story, sameContextId]));
+                expect(matching).toEqual(expect.arrayContaining([saved, sameContextId]));
                 await expect(
                     selectFromDb(STORY_TABLE, { contextId: contextIds.other }),
                 ).resolves.toEqual([unrelated]);
             },
         );
 
-        test('persists a changed context ID and status without changing the story ID', async () => {
-            const stored = await createInDb(STORY_TABLE, {
-                contextId: contextIds.matching,
-                status: 'new',
-            });
-            const repository = new KyselyStoryRepository(database());
-            const story: Story = {
-                ...stored,
-                contextId: contextIds.other,
-                status: 'in-progress',
-            };
+        test.each<StoryStatus>(['new', 'in-progress'])(
+            'ignores a changed context ID when updating the status to %s',
+            async (status) => {
+                const stored = await createInDb(STORY_TABLE, {
+                    contextId: contextIds.matching,
+                    status: 'new',
+                });
+                const repository = new KyselyStoryRepository(database());
+                const story: Story = {
+                    ...stored,
+                    contextId: contextIds.other,
+                    status,
+                };
 
-            await repository.update(story);
+                await repository.update(story);
 
-            await expect(
-                selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
-            ).resolves.toEqual([]);
-            await expect(
-                selectFromDb(STORY_TABLE, { contextId: contextIds.other }),
-            ).resolves.toEqual([story]);
-        });
+                await expect(
+                    selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
+                ).resolves.toEqual([
+                    {
+                        ...stored,
+                        status,
+                        storyBarrierAt: status === 'new' ? null : expect.any(Date),
+                    },
+                ]);
+                await expect(
+                    selectFromDb(STORY_TABLE, { contextId: contextIds.other }),
+                ).resolves.toEqual([]);
+            },
+        );
 
         test('throws for a missing story without changing another story with the same context ID', async () => {
             const stored = await createInDb(STORY_TABLE, {
@@ -188,7 +229,6 @@ describe('KyselyStoryRepository', () => {
             await expect(
                 repository.update({
                     ...removed,
-                    contextId: contextIds.matching,
                     status: 'in-progress',
                 }),
             ).rejects.toThrow(`Story with ID ${removed.id.toString()} not found`);
@@ -212,7 +252,9 @@ describe('KyselyStoryRepository', () => {
             expect(active.status).toBe('new');
             const stored = await selectFromDb(STORY_TABLE, { contextId: contextIds.matching });
             expect(stored).toHaveLength(2);
-            expect(stored).toEqual(expect.arrayContaining([closed, active]));
+            expect(stored).toEqual(
+                expect.arrayContaining([{ ...closed, storyBarrierAt: expect.any(Date) }, active]),
+            );
         });
     });
 

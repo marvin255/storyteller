@@ -13,6 +13,9 @@ export interface Story {
     status: StoryStatus;
     /** Current chapter ID, or null when no chapter is selected. */
     currentChapterId: number | null;
-    /** Timestamp of the story barrier, or null when no barrier is set. */
+    /**
+     * Cutoff for user messages created before the latest status or current chapter change
+     * but received by the pipeline afterward. Set by the repository; null until the first change.
+     */
     storyBarrierAt: Date | null;
 }
