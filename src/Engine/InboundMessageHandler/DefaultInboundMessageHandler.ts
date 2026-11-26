@@ -75,6 +75,11 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         return repository.markAllSuccess(messages, updates);
     }
 
+    async markMessagesBehindBarrier(messages: LoggedIOMessage[]): Promise<void> {
+        const repository = await this.entityManager.getRepository(LoggedIOMessageRepository);
+        return repository.markInvalid(messages, 'Message was created before story barrier');
+    }
+
     private getInvalidItems(message: IncomingData): Map<string, ValidatorItemResult> {
         const validationResult = this.runValidator(message);
         return new Map(

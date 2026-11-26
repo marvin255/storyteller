@@ -117,6 +117,7 @@ const createHarness = (operations = [createOperation()]) => {
         .mockReturnValue({ validItems: [], invalidItems: [] });
     const inboundMessageHandler = new DefaultInboundMessageHandler(validate, entityManager);
     const handleIncoming = jest.spyOn(inboundMessageHandler, 'handle');
+    const applyStoryBarrier = jest.spyOn(inboundMessageHandler, 'applyStoryBarrier');
     const withEntityManager = jest.spyOn(inboundMessageHandler, 'withEntityManager');
     const createEngine = (manager: EntityManager) =>
         new PipelineEngine(operations, manager, inboundMessageHandler, { send }, logger);
@@ -127,6 +128,7 @@ const createHarness = (operations = [createOperation()]) => {
         engine,
         inboundMessageHandler,
         handleIncoming,
+        applyStoryBarrier,
         withEntityManager,
         validate,
         operations,
@@ -161,6 +163,160 @@ describe('PipelineEngine', () => {
         });
     });
 
+    describe('applyStoryBarrier', () => {
+        test.each([false, true])(
+            'passes both message groups to every operation and saves their statuses in the transaction (all behind: %p)',
+            async (allBehind) => {
+                const operations = [createOperation(), createOperation()];
+                const h = createHarness(operations);
+                h.story.storyBarrierAt = new Date('2026-01-02T00:00:00Z');
+                const behind = [createLoggedMessage({ id: 2 }), createLoggedMessage({ id: 3 })];
+                const accepted = allBehind
+                    ? []
+                    : [
+                          createLoggedMessage({
+                              id: 4,
+                              createdAt: new Date('2026-01-03T00:00:00Z'),
+                          }),
+                          createLoggedMessage({
+                              id: 5,
+                              createdAt: new Date('2026-01-02T00:00:00Z'),
+                          }),
+                      ];
+                const incoming = [...behind, ...accepted];
+                h.repositories.messages.persistInbound.mockResolvedValue(incoming);
+                const transactionRepositories = createRepositories(h.story);
+                const transactionManager = createTestEntityManager({
+                    ...h.repositoriesByToken,
+                    [LoggedIOMessageRepository]: transactionRepositories.messages,
+                });
+                h.engine = h.createEngine({
+                    ...h.entityManager,
+                    runInTransaction<T>(action: (em: EntityManager) => Promise<T>): Promise<T> {
+                        return action(transactionManager);
+                    },
+                });
+                for (const operation of operations) {
+                    operation.run.mockImplementation(() => {
+                        expect(transactionRepositories.messages.markInvalid).not.toHaveBeenCalled();
+                        expect(
+                            transactionRepositories.messages.markAllSuccess,
+                        ).not.toHaveBeenCalled();
+                        return Promise.resolve({ stopProcessing: false });
+                    });
+                }
+
+                await h.engine.handle(h.input);
+
+                expect(h.applyStoryBarrier).toHaveBeenCalledWith(h.story, incoming);
+                for (const operation of operations) {
+                    expect(operation.run).toHaveBeenCalledWith({
+                        story: h.story,
+                        messages: accepted,
+                        messagesBehindBarrier: behind,
+                        logger: h.logger,
+                        locale: createLocale('en'),
+                    });
+                }
+                expect(transactionRepositories.messages.markAllSuccess.mock.calls).toEqual([
+                    [accepted, { storyId: h.story.id }],
+                ]);
+                expect(transactionRepositories.messages.markInvalid.mock.calls).toEqual([
+                    [behind, 'Message was created before story barrier'],
+                ]);
+                expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
+                expect(h.repositories.messages.markInvalid).not.toHaveBeenCalled();
+            },
+        );
+
+        test('awaits the barrier result before running operations or starting a transaction', async () => {
+            const h = createHarness();
+            const started = Promise.withResolvers<undefined>();
+            const completed =
+                Promise.withResolvers<
+                    Awaited<ReturnType<typeof h.inboundMessageHandler.applyStoryBarrier>>
+                >();
+            h.applyStoryBarrier.mockImplementationOnce(() => {
+                started.resolve(undefined);
+                return completed.promise;
+            });
+
+            const handling = h.engine.handle(h.input);
+            await started.promise;
+
+            expect(h.operations[0]?.run).not.toHaveBeenCalled();
+            expect(h.entityManager.getTransactionCount()).toBe(0);
+            completed.resolve({ messages: h.incoming, messagesBehindBarrier: [] });
+            await handling;
+        });
+
+        test('logs barrier failures without running operations or starting a transaction', async () => {
+            const h = createHarness();
+            const error = new Error('Barrier failed');
+            h.applyStoryBarrier.mockRejectedValueOnce(error);
+
+            await expect(h.engine.handle(h.input)).rejects.toBe(error);
+
+            expect(h.logger.getEntries()).toEqual([
+                {
+                    level: 'error',
+                    message: 'Failed to apply story barrier',
+                    error,
+                    context: expect.objectContaining({ messages: h.incoming, storyId: h.story.id }),
+                },
+            ]);
+            expect(h.operations[0]?.run).not.toHaveBeenCalled();
+            expect(h.entityManager.getTransactionCount()).toBe(0);
+            expect(h.send).not.toHaveBeenCalled();
+        });
+
+        test('awaits the invalid status update before saving replies and sending them', async () => {
+            const h = createHarness();
+            h.story.storyBarrierAt = new Date('2026-01-02T00:00:00Z');
+            const started = Promise.withResolvers<undefined>();
+            const completed = Promise.withResolvers<undefined>();
+            h.repositories.messages.markInvalid.mockImplementationOnce(() => {
+                started.resolve(undefined);
+                return completed.promise;
+            });
+            h.repositories.messages.persistOutbound.mockResolvedValue([
+                createLoggedMessage({ id: 10, type: 'outbound' }),
+            ]);
+
+            const handling = h.engine.handle(h.input);
+            await started.promise;
+
+            expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith([], {
+                storyId: h.story.id,
+            });
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.send).not.toHaveBeenCalled();
+            completed.resolve(undefined);
+            await handling;
+            expect(h.send).toHaveBeenCalledTimes(1);
+        });
+
+        test('propagates invalid status failures without sending replies or processing internal messages', async () => {
+            const h = createHarness([
+                createOperation({ stopProcessing: false, internalMessages: ['Follow-up'] }),
+            ]);
+            h.story.storyBarrierAt = new Date('2026-01-02T00:00:00Z');
+            const error = new Error('Invalid status failed');
+            h.repositories.messages.markInvalid.mockRejectedValueOnce(error);
+
+            await expect(h.engine.handle(h.input)).rejects.toBe(error);
+
+            expect(h.logger.getEntries()).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ message: 'Pipeline updates failed', error }),
+                ]),
+            );
+            expect(h.repositories.messages.persistOutbound).not.toHaveBeenCalled();
+            expect(h.handleIncoming).toHaveBeenCalledTimes(1);
+            expect(h.send).not.toHaveBeenCalled();
+        });
+    });
+
     describe('handle', () => {
         test.each([false, true])(
             'passes the original input to the inbound handler (batch: %p)',
@@ -181,9 +337,13 @@ describe('PipelineEngine', () => {
                     h.repositories.stories.findOrCreateActiveStoryForContextId,
                 ).toHaveBeenCalledWith(h.input.contextId);
                 expect(h.operations[0]?.run).toHaveBeenCalledTimes(1);
+                expect(h.repositories.messages.markInvalid.mock.calls).toEqual([
+                    [[], 'Message was created before story barrier'],
+                ]);
                 expect(h.operations[0]?.run).toHaveBeenCalledWith({
                     story: h.story,
                     messages: h.incoming,
+                    messagesBehindBarrier: [],
                     logger: h.logger,
                     locale: createLocale('en'),
                 });
@@ -206,6 +366,7 @@ describe('PipelineEngine', () => {
             const operationContext = {
                 story: h.story,
                 messages: h.incoming,
+                messagesBehindBarrier: [],
                 locale: createLocale('en'),
             };
             const pipelineResult = {
@@ -221,7 +382,7 @@ describe('PipelineEngine', () => {
                 {
                     level: 'info',
                     message: 'Start message processing',
-                    context: { ...context, messages: h.incoming },
+                    context: { ...context, messages: h.incoming, messagesBehindBarrier: [] },
                 },
                 {
                     level: 'info',
@@ -294,6 +455,7 @@ describe('PipelineEngine', () => {
                 expect(h.operations[0]?.run).toHaveBeenCalledWith({
                     story: h.story,
                     messages,
+                    messagesBehindBarrier: [],
                     logger: h.logger,
                     locale: createLocale('en'),
                 });
@@ -369,6 +531,7 @@ describe('PipelineEngine', () => {
                     expect(operation.run).toHaveBeenCalledWith({
                         story: h.story,
                         messages: h.incoming,
+                        messagesBehindBarrier: [],
                         logger: h.logger,
                         locale,
                     });
@@ -397,6 +560,7 @@ describe('PipelineEngine', () => {
             expect(h.operations[0]?.run).toHaveBeenCalledWith({
                 story: h.story,
                 messages,
+                messagesBehindBarrier: [],
                 logger: h.logger,
                 locale: createLocale('cs'),
             });
@@ -441,6 +605,7 @@ describe('PipelineEngine', () => {
                     status: 'in-progress',
                 },
                 messages: h.incoming,
+                messagesBehindBarrier: [],
                 logger: h.logger,
                 locale: createLocale('en'),
             });
@@ -452,6 +617,7 @@ describe('PipelineEngine', () => {
             expect(third.run).toHaveBeenCalledWith({
                 story: updatedStory,
                 messages: h.incoming,
+                messagesBehindBarrier: [],
                 logger: h.logger,
                 locale: createLocale('en'),
             });
@@ -788,6 +954,7 @@ describe('PipelineEngine', () => {
                 expect(messages.every((message) => !('storyId' in message))).toBe(true);
                 expect(h.transactionManager.getRepositoryRequests()).toEqual([
                     StoryRepository,
+                    LoggedIOMessageRepository,
                     LoggedIOMessageRepository,
                     LLMConversationMessageRepository,
                     CharacterRepository,
@@ -1258,6 +1425,7 @@ describe('PipelineEngine', () => {
             expect(h.transactionManager.getRepositoryRequests()).toEqual([
                 StoryRepository,
                 LoggedIOMessageRepository,
+                LoggedIOMessageRepository,
                 LLMConversationMessageRepository,
                 CharacterRepository,
                 PlaceRepository,
@@ -1347,6 +1515,7 @@ describe('PipelineEngine', () => {
             expect(h.transactionManager.getRepositoryRequests()).toEqual([
                 StoryRepository,
                 LoggedIOMessageRepository,
+                LoggedIOMessageRepository,
                 LLMConversationMessageRepository,
                 CharacterRepository,
                 PlaceRepository,
@@ -1365,12 +1534,16 @@ describe('PipelineEngine', () => {
                     started.resolve(undefined);
                     return completed.promise;
                 });
+            const markMessagesBehindBarrier = jest
+                .fn<typeof h.inboundMessageHandler.markMessagesBehindBarrier>()
+                .mockResolvedValue(undefined);
             h.withEntityManager.mockReturnValue({
                 handle: (message) => h.inboundMessageHandler.handle(message),
                 withEntityManager: (manager) => h.inboundMessageHandler.withEntityManager(manager),
                 applyStoryBarrier: (story, messages) =>
                     h.inboundMessageHandler.applyStoryBarrier(story, messages),
                 markMessagesSuccessful,
+                markMessagesBehindBarrier,
             });
 
             const handling = h.engine.handle(h.input);
@@ -1388,6 +1561,7 @@ describe('PipelineEngine', () => {
             completed.resolve(undefined);
             await handling;
 
+            expect(markMessagesBehindBarrier).toHaveBeenCalledWith([]);
             expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
         });
 
@@ -1706,6 +1880,7 @@ describe('PipelineEngine', () => {
                                 context: {
                                     story: h.story,
                                     messages: h.incoming,
+                                    messagesBehindBarrier: [],
                                     locale: createLocale('en'),
                                 },
                             }),

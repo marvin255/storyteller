@@ -64,16 +64,19 @@ export class PipelineEngine implements Engine {
         const story = await this.loadOrCreateStory(contextId, logger);
         logger = logger.child({ storyId: story.id });
 
-        logger.info('Start message processing', { messages });
-        const pipelineResult = await this.runPipeline({
+        const barrierResult = await this.applyStoryBarrier(story, messages, logger);
+        const pipelineContext: PipelineOperationContext = {
             story,
-            messages,
+            ...barrierResult,
             logger,
             locale,
-        });
+        };
+
+        logger.info('Start message processing', barrierResult);
+        const pipelineResult = await this.runPipeline(pipelineContext);
         logger.info('Message processing completed', { pipelineResult });
 
-        await this.storePipelineResults(messages, pipelineResult, logger);
+        await this.storePipelineResults(pipelineContext, pipelineResult, logger);
         await this.handleInternalMessages(pipelineResult.internalMessages, logger);
     }
 
@@ -101,6 +104,20 @@ export class PipelineEngine implements Engine {
             throw error;
         }
         return story;
+    }
+
+    /** Separates delayed messages before passing them to the operations. */
+    private async applyStoryBarrier(
+        story: Story,
+        messages: readonly Readonly<LoggedIOMessage>[],
+        logger: Logger,
+    ): Promise<Pick<PipelineOperationContext, 'messages' | 'messagesBehindBarrier'>> {
+        try {
+            return await this.inboundMessageHandler.applyStoryBarrier(story, [...messages]);
+        } catch (error) {
+            logger.error('Failed to apply story barrier', error, { messages });
+            throw error;
+        }
     }
 
     /** Runs operations in order and collects their changes. */
@@ -146,6 +163,7 @@ export class PipelineEngine implements Engine {
         const loggerContext = {
             story: operationContext.story,
             messages: operationContext.messages,
+            messagesBehindBarrier: operationContext.messagesBehindBarrier,
             locale: operationContext.locale,
         };
 
@@ -166,14 +184,14 @@ export class PipelineEngine implements Engine {
 
     /** Saves all pipeline changes in one transaction before sending replies. */
     private async storePipelineResults(
-        incomingMessages: readonly Readonly<LoggedIOMessage>[],
+        context: PipelineOperationContext,
         pipelineResult: PipelineResult,
         logger: Logger,
     ): Promise<void> {
         let outboundMessages: LoggedIOMessage[];
         try {
             outboundMessages = await this.entityManager.runInTransaction((em) =>
-                this.persistPipelineResultsInTransaction(em, incomingMessages, pipelineResult),
+                this.persistPipelineResultsInTransaction(em, context, pipelineResult),
             );
         } catch (error) {
             logger.error('Pipeline updates failed', error, { pipelineResult });
@@ -186,7 +204,7 @@ export class PipelineEngine implements Engine {
     /** Writes pipeline results using the transaction's repositories. */
     private async persistPipelineResultsInTransaction(
         entityManager: EntityManager,
-        incomingMessages: readonly Readonly<LoggedIOMessage>[],
+        context: PipelineOperationContext,
         pipelineResult: PipelineResult,
     ): Promise<LoggedIOMessage[]> {
         const {
@@ -202,9 +220,9 @@ export class PipelineEngine implements Engine {
         const storyRepo = await entityManager.getRepository(StoryRepository);
         await storyRepo.update(updatedStory);
 
-        await this.inboundMessageHandler
-            .withEntityManager(entityManager)
-            .markMessagesSuccessful([...incomingMessages], { storyId });
+        const inboundMessageHandler = this.inboundMessageHandler.withEntityManager(entityManager);
+        await inboundMessageHandler.markMessagesSuccessful([...context.messages], { storyId });
+        await inboundMessageHandler.markMessagesBehindBarrier([...context.messagesBehindBarrier]);
 
         const conversationRepo = await entityManager.getRepository(
             LLMConversationMessageRepository,

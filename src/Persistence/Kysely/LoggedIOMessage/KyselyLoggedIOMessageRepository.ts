@@ -89,11 +89,23 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         return rows.map(convertKyselyToDomain);
     }
 
-    async markInvalid(message: LoggedIOMessage, statusReason: string | null): Promise<void> {
+    async markInvalid(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        statusReason: string | null,
+    ): Promise<void> {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
+            return;
+        }
+
         await this.db
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
             .set({ status: 'invalid', statusReason })
-            .where('id', '=', message.id)
+            .where(
+                'id',
+                'in',
+                messageList.map((message) => message.id),
+            )
             .execute();
     }
 

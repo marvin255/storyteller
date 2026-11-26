@@ -34,8 +34,11 @@ export interface LoggedIOMessageRepository {
         updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
     ): Promise<void>;
 
-    /** Marks one log invalid and stores the validator's reason. */
-    markInvalid(message: LoggedIOMessage, statusReason: string | null): Promise<void>;
+    /** Marks selected logs invalid and stores the supplied reason. */
+    markInvalid(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        statusReason: string | null,
+    ): Promise<void>;
 }
 
 /** Token for retrieving this repository from the entity manager. */

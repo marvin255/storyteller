@@ -861,6 +861,66 @@ describe('KyselyLoggedIOMessageRepository', () => {
     });
 
     describe('markInvalid', () => {
+        test.each(['Message was created before story barrier', null, ''])(
+            'marks a batch invalid with the exact reason (%p) without changing other fields or logs',
+            async (statusReason) => {
+                const firstStored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    storyId: null,
+                    status: 'pending',
+                    statusReason: 'Previous reason',
+                });
+                const secondMessage = {
+                    ...inboundMessage,
+                    messageContextId: createId('second-message'),
+                };
+                const secondStored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...secondMessage,
+                    storyId: null,
+                    status: 'success',
+                });
+                const unrelated = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                    ...inboundMessage,
+                    contextId: contextIds.other,
+                    storyId: null,
+                    status: 'pending',
+                });
+                const first: LoggedIOMessage = { ...firstStored, ...inboundMessage };
+                const second: LoggedIOMessage = { ...secondStored, ...secondMessage };
+                const messages = [second, first, second];
+                const original = globalThis.structuredClone(messages);
+                const repository = new KyselyLoggedIOMessageRepository(database());
+
+                await repository.markInvalid(messages, statusReason);
+
+                for (const stored of [firstStored, secondStored]) {
+                    await expect(
+                        selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id }),
+                    ).resolves.toEqual([{ ...stored, status: 'invalid', statusReason }]);
+                }
+                await expect(
+                    selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: unrelated.id }),
+                ).resolves.toEqual([unrelated]);
+                expect(messages).toEqual(original);
+            },
+        );
+
+        test('does not change any logs for an empty batch', async () => {
+            const stored = await createInDb(LOGGED_IO_MESSAGE_TABLE, {
+                ...inboundMessage,
+                storyId: null,
+                status: 'pending',
+                statusReason: 'Previous reason',
+            });
+            const repository = new KyselyLoggedIOMessageRepository(database());
+
+            await expect(repository.markInvalid([], 'Rejected')).resolves.toBeUndefined();
+
+            await expect(selectFromDb(LOGGED_IO_MESSAGE_TABLE, { id: stored.id })).resolves.toEqual(
+                [stored],
+            );
+        });
+
         test.each(['Rejected by validator', null, ''])(
             'stores the invalid status and exact reason (%p) without changing other fields or logs',
             async (statusReason) => {

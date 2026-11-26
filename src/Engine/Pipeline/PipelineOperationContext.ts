@@ -9,8 +9,10 @@ import type { Locale } from '../../Contracts/Shared/Locale.js';
 export interface PipelineOperationContext {
     /** The current state of the story being processed. */
     readonly story: Readonly<Story>;
-    /** The inbound messages that triggered the pipeline operation. */
+    /** The inbound messages at or after the story barrier. */
     readonly messages: readonly Readonly<LoggedIOMessage>[];
+    /** The inbound messages created before the story barrier. */
+    readonly messagesBehindBarrier: readonly Readonly<LoggedIOMessage>[];
     /** The logger instance that might contain additional predefined logging information. */
     readonly logger: Logger;
     /** The locale for the current interaction, if it's not set, use default. */

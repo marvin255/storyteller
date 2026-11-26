@@ -151,6 +151,64 @@ describe('DefaultInboundMessageHandler', () => {
         );
     });
 
+    describe('markMessagesBehindBarrier', () => {
+        test.each([false, true])(
+            'delegates the complete batch with the story barrier reason (empty: %p)',
+            async (empty) => {
+                const h = createHarness();
+                const messages = empty
+                    ? []
+                    : [createLog(createMessage()), createLog(createMessage('two'), 2)];
+
+                await expect(
+                    h.handler.markMessagesBehindBarrier(messages),
+                ).resolves.toBeUndefined();
+
+                expect(h.entityManager.getRepositoryRequests()).toEqual([
+                    LoggedIOMessageRepository,
+                ]);
+                expect(h.repository.markInvalid.mock.calls).toEqual([
+                    [messages, 'Message was created before story barrier'],
+                ]);
+                expect(h.repository.markInvalid.mock.calls[0]?.[0]).toBe(messages);
+                expect(h.repository.markAllSuccess).not.toHaveBeenCalled();
+                expect(h.validate).not.toHaveBeenCalled();
+            },
+        );
+
+        test('uses the entity manager supplied through withEntityManager', async () => {
+            const original = createHarness();
+            const replacement = createHarness();
+            const messages = [createLog(createMessage())];
+            const handler = original.handler.withEntityManager(replacement.entityManager);
+
+            await handler.markMessagesBehindBarrier(messages);
+
+            expect(replacement.repository.markInvalid.mock.calls).toEqual([
+                [messages, 'Message was created before story barrier'],
+            ]);
+            expect(original.entityManager.getRepositoryRequests()).toEqual([]);
+            expect(original.repository.markInvalid).not.toHaveBeenCalled();
+        });
+
+        test.each(['repository', 'status update'] as const)(
+            'propagates errors from %s',
+            async (stage) => {
+                const h = createHarness(stage !== 'repository');
+                const error = new Error(
+                    stage === 'repository'
+                        ? `Unexpected repository: ${String(LoggedIOMessageRepository)}`
+                        : 'Failed invalid status update',
+                );
+                h.repository.markInvalid.mockRejectedValue(error);
+
+                await expect(
+                    h.handler.markMessagesBehindBarrier([createLog(createMessage())]),
+                ).rejects.toThrow(error);
+            },
+        );
+    });
+
     describe('markMessagesSuccessful', () => {
         test.each([
             undefined,

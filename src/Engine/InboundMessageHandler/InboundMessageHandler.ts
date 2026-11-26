@@ -26,4 +26,7 @@ export interface InboundMessageHandler {
         messages: LoggedIOMessage[],
         updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<void>;
+
+    /** Marks delayed messages invalid with the story barrier reason. */
+    markMessagesBehindBarrier(messages: LoggedIOMessage[]): Promise<void>;
 }
