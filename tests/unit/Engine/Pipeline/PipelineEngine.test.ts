@@ -98,6 +98,7 @@ const createHarness = (operations = [createOperation()]) => {
         contextId: input.contextId,
         status: 'new',
         currentChapterId: null,
+        storyBarrierAt: null,
     };
     const repositories = createRepositories(story);
     const repositoriesByToken: Record<symbol, unknown> = {
@@ -1365,8 +1366,8 @@ describe('PipelineEngine', () => {
                     return completed.promise;
                 });
             h.withEntityManager.mockReturnValue({
-                handle: h.handleIncoming,
-                withEntityManager: h.withEntityManager,
+                handle: (message) => h.inboundMessageHandler.handle(message),
+                withEntityManager: (manager) => h.inboundMessageHandler.withEntityManager(manager),
                 markMessagesSuccessful,
             });
 

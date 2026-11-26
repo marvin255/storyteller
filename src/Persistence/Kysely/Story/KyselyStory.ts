@@ -9,6 +9,7 @@ export interface StoryTable {
     contextId: string;
     status: StoryStatus;
     currentChapterId: number | null;
+    storyBarrierAt: Date | null;
 }
 
 export type KyselyStory = Selectable<StoryTable>;

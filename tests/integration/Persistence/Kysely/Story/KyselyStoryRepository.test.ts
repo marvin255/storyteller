@@ -52,6 +52,36 @@ describe('KyselyStoryRepository', () => {
     });
 
     describe('update', () => {
+        test('sets, changes, and clears the story barrier only for the requested story', async () => {
+            const repository = new KyselyStoryRepository(database());
+            const story = await repository.findOrCreateActiveStoryForContextId(contextIds.matching);
+            const unrelated = await createInDb(STORY_TABLE, {
+                contextId: contextIds.other,
+                status: 'new',
+                storyBarrierAt: new Date('2026-01-01T00:00:00Z'),
+            });
+
+            for (const storyBarrierAt of [
+                new Date('2026-01-02T00:00:00.123Z'),
+                new Date('2026-01-03T00:00:00.456Z'),
+                null,
+            ]) {
+                const updated: Story = { ...story, storyBarrierAt };
+
+                await repository.update(updated);
+
+                await expect(selectFromDb(STORY_TABLE, { id: story.id })).resolves.toEqual([
+                    updated,
+                ]);
+                await expect(
+                    repository.findOrCreateActiveStoryForContextId(contextIds.matching),
+                ).resolves.toEqual(updated);
+                await expect(selectFromDb(STORY_TABLE, { id: unrelated.id })).resolves.toEqual([
+                    unrelated,
+                ]);
+            }
+        });
+
         test('sets, changes, and clears the current chapter only for the requested story', async () => {
             const repository = new KyselyStoryRepository(database());
             const story = await repository.findOrCreateActiveStoryForContextId(contextIds.matching);
@@ -197,6 +227,7 @@ describe('KyselyStoryRepository', () => {
                 contextId: contextIds.matching,
                 status: 'new',
                 currentChapterId: null,
+                storyBarrierAt: null,
             });
             expect(story.id).toBeGreaterThan(0);
             await expect(
@@ -221,6 +252,7 @@ describe('KyselyStoryRepository', () => {
                     contextId: contextIds.matching,
                     status,
                     currentChapterId: null,
+                    storyBarrierAt: null,
                 });
                 await expect(
                     selectFromDb(STORY_TABLE, { contextId: contextIds.matching }),
@@ -243,6 +275,7 @@ describe('KyselyStoryRepository', () => {
                 contextId: contextIds.matching,
                 status: 'new',
                 currentChapterId: null,
+                storyBarrierAt: null,
             });
             expect(story.id).not.toBe(closed.id);
             await expect(
@@ -265,6 +298,7 @@ describe('KyselyStoryRepository', () => {
                 contextId: contextIds.matching,
                 status: 'new',
                 currentChapterId: null,
+                storyBarrierAt: null,
             });
             expect(story.id).not.toBe(unrelated.id);
             await expect(
@@ -295,6 +329,7 @@ describe('KyselyStoryRepository', () => {
                 contextId: contextIds.matching,
                 status: 'in-progress',
                 currentChapterId: null,
+                storyBarrierAt: null,
             });
         });
 

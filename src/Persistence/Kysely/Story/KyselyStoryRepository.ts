@@ -17,6 +17,7 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
         contextId: createId(kyselyStory.contextId),
         status: kyselyStory.status,
         currentChapterId: kyselyStory.currentChapterId,
+        storyBarrierAt: kyselyStory.storyBarrierAt,
     };
 };
 
@@ -33,6 +34,7 @@ export class KyselyStoryRepository implements StoryRepository {
                 contextId: story.contextId,
                 status: story.status,
                 currentChapterId: story.currentChapterId,
+                storyBarrierAt: story.storyBarrierAt,
             })
             .where('id', '=', story.id)
             .executeTakeFirst();

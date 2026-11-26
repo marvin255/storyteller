@@ -13,4 +13,6 @@ export interface Story {
     status: StoryStatus;
     /** Current chapter ID, or null when no chapter is selected. */
     currentChapterId: number | null;
+    /** Timestamp of the story barrier, or null when no barrier is set. */
+    storyBarrierAt: Date | null;
 }

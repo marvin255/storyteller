@@ -17,6 +17,7 @@ const createResult = (): PipelineResult => ({
         contextId: createId('context-one'),
         status: 'new',
         currentChapterId: null,
+        storyBarrierAt: null,
     }),
     outboundMessages: Object.freeze([
         { content: 'Earlier reply', contextId: createId('context-one') },
