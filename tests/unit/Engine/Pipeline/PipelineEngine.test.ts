@@ -222,7 +222,13 @@ describe('PipelineEngine', () => {
                     [accepted, { storyId: h.story.id }],
                 ]);
                 expect(transactionRepositories.messages.markInvalid.mock.calls).toEqual([
-                    [behind, 'Message was created before story barrier'],
+                    [
+                        behind,
+                        {
+                            storyId: h.story.id,
+                            statusReason: 'Message was created before story barrier',
+                        },
+                    ],
                 ]);
                 expect(h.repositories.messages.markAllSuccess).not.toHaveBeenCalled();
                 expect(h.repositories.messages.markInvalid).not.toHaveBeenCalled();
@@ -338,7 +344,13 @@ describe('PipelineEngine', () => {
                 ).toHaveBeenCalledWith(h.input.contextId);
                 expect(h.operations[0]?.run).toHaveBeenCalledTimes(1);
                 expect(h.repositories.messages.markInvalid.mock.calls).toEqual([
-                    [[], 'Message was created before story barrier'],
+                    [
+                        [],
+                        {
+                            storyId: h.story.id,
+                            statusReason: 'Message was created before story barrier',
+                        },
+                    ],
                 ]);
                 expect(h.operations[0]?.run).toHaveBeenCalledWith({
                     story: h.story,
@@ -566,7 +578,7 @@ describe('PipelineEngine', () => {
             });
             expect(h.repositories.messages.markInvalid).toHaveBeenCalledWith(
                 expect.objectContaining({ messageContextId: rejected.messageContextId }),
-                'Rejected',
+                { statusReason: 'Rejected' },
             );
             expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(messages, {
                 storyId: h.story.id,
@@ -1561,7 +1573,7 @@ describe('PipelineEngine', () => {
             completed.resolve(undefined);
             await handling;
 
-            expect(markMessagesBehindBarrier).toHaveBeenCalledWith([]);
+            expect(markMessagesBehindBarrier).toHaveBeenCalledWith([], { storyId: h.story.id });
             expect(h.repositories.conversations.create).toHaveBeenCalledTimes(1);
         });
 

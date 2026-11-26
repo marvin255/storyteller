@@ -222,7 +222,9 @@ export class PipelineEngine implements Engine {
 
         const inboundMessageHandler = this.inboundMessageHandler.withEntityManager(entityManager);
         await inboundMessageHandler.markMessagesSuccessful([...context.messages], { storyId });
-        await inboundMessageHandler.markMessagesBehindBarrier([...context.messagesBehindBarrier]);
+        await inboundMessageHandler.markMessagesBehindBarrier([...context.messagesBehindBarrier], {
+            storyId,
+        });
 
         const conversationRepo = await entityManager.getRepository(
             LLMConversationMessageRepository,

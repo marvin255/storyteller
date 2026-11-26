@@ -34,10 +34,10 @@ export interface LoggedIOMessageRepository {
         updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
     ): Promise<void>;
 
-    /** Marks selected logs invalid and stores the supplied reason. */
+    /** Marks selected logs invalid; omitted fields stay unchanged. */
     markInvalid(
         messages: LoggedIOMessage | LoggedIOMessage[],
-        statusReason: string | null,
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId' | 'statusReason'>>,
     ): Promise<void>;
 }
 

@@ -152,6 +152,30 @@ describe('DefaultInboundMessageHandler', () => {
     });
 
     describe('markMessagesBehindBarrier', () => {
+        test.each([
+            undefined,
+            {},
+            { storyId: 42 },
+            { userId: createId('other-user') },
+            { storyId: 42, userId: createId('other-user') },
+            { storyId: null, userId: null },
+        ])(
+            'forwards optional user and story updates with the fixed reason (%p)',
+            async (updates) => {
+                const h = createHarness();
+                const messages = [createLog(createMessage())];
+
+                await h.handler.markMessagesBehindBarrier(messages, updates);
+
+                expect(h.repository.markInvalid.mock.calls).toEqual([
+                    [
+                        messages,
+                        { ...updates, statusReason: 'Message was created before story barrier' },
+                    ],
+                ]);
+            },
+        );
+
         test.each([false, true])(
             'delegates the complete batch with the story barrier reason (empty: %p)',
             async (empty) => {
@@ -168,7 +192,7 @@ describe('DefaultInboundMessageHandler', () => {
                     LoggedIOMessageRepository,
                 ]);
                 expect(h.repository.markInvalid.mock.calls).toEqual([
-                    [messages, 'Message was created before story barrier'],
+                    [messages, { statusReason: 'Message was created before story barrier' }],
                 ]);
                 expect(h.repository.markInvalid.mock.calls[0]?.[0]).toBe(messages);
                 expect(h.repository.markAllSuccess).not.toHaveBeenCalled();
@@ -182,10 +206,13 @@ describe('DefaultInboundMessageHandler', () => {
             const messages = [createLog(createMessage())];
             const handler = original.handler.withEntityManager(replacement.entityManager);
 
-            await handler.markMessagesBehindBarrier(messages);
+            await handler.markMessagesBehindBarrier(messages, { storyId: 42 });
 
             expect(replacement.repository.markInvalid.mock.calls).toEqual([
-                [messages, 'Message was created before story barrier'],
+                [
+                    messages,
+                    { storyId: 42, statusReason: 'Message was created before story barrier' },
+                ],
             ]);
             expect(original.entityManager.getRepositoryRequests()).toEqual([]);
             expect(original.repository.markInvalid).not.toHaveBeenCalled();
@@ -310,14 +337,14 @@ describe('DefaultInboundMessageHandler', () => {
             ]);
             expect(replacement.repository.persistInbound.mock.calls).toEqual([[message]]);
             expect(replacement.repository.markInvalid.mock.calls).toEqual([
-                [replacementLog, 'Rejected by original validator'],
+                [replacementLog, { statusReason: 'Rejected by original validator' }],
             ]);
 
             await original.handler.handle(message);
 
             expect(original.repository.persistInbound.mock.calls).toEqual([[message]]);
             expect(original.repository.markInvalid.mock.calls).toEqual([
-                [originalLog, 'Rejected by original validator'],
+                [originalLog, { statusReason: 'Rejected by original validator' }],
             ]);
             expect(replacement.repository.persistInbound).toHaveBeenCalledTimes(1);
             expect(original.validate.mock.calls).toEqual([[message], [message]]);
@@ -436,8 +463,8 @@ describe('DefaultInboundMessageHandler', () => {
                 locale: second.locale,
             });
             expect(h.repository.markInvalid.mock.calls).toEqual([
-                [rejectedLog, 'Rejected by validator'],
-                [noReasonLog, null],
+                [rejectedLog, { statusReason: 'Rejected by validator' }],
+                [noReasonLog, { statusReason: null }],
             ]);
             expect(firstLog.status).toBe('pending');
             expect(secondLog.status).toBe('pending');
@@ -464,7 +491,9 @@ describe('DefaultInboundMessageHandler', () => {
                 contextId: accepted.contextId,
                 locale: accepted.locale,
             });
-            expect(h.repository.markInvalid.mock.calls).toEqual([[rejectedLog, 'Wrong context']]);
+            expect(h.repository.markInvalid.mock.calls).toEqual([
+                [rejectedLog, { statusReason: 'Wrong context' }],
+            ]);
         });
 
         test('does not return a log also rejected as a duplicate', async () => {
@@ -483,7 +512,7 @@ describe('DefaultInboundMessageHandler', () => {
                 locale: undefined,
             });
             expect(h.repository.markInvalid.mock.calls).toEqual([
-                [stored, 'Duplicate message detected'],
+                [stored, { statusReason: 'Duplicate message detected' }],
             ]);
         });
 

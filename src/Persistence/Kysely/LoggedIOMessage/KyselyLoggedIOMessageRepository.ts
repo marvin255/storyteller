@@ -91,7 +91,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
 
     async markInvalid(
         messages: LoggedIOMessage | LoggedIOMessage[],
-        statusReason: string | null,
+        updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId' | 'statusReason'>> = {},
     ): Promise<void> {
         const messageList = Array.isArray(messages) ? messages : [messages];
         if (messageList.length === 0) {
@@ -100,7 +100,7 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
 
         await this.db
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
-            .set({ status: 'invalid', statusReason })
+            .set({ ...updates, status: 'invalid' })
             .where(
                 'id',
                 'in',

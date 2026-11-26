@@ -32,7 +32,7 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         for (const storedMessage of storedMessages) {
             const invalidItem = invalidItems.get(this.messageKey(storedMessage));
             if (invalidItem) {
-                await repository.markInvalid(storedMessage, invalidItem.error);
+                await repository.markInvalid(storedMessage, { statusReason: invalidItem.error });
             } else {
                 messages.push(storedMessage);
             }
@@ -75,9 +75,15 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         return repository.markAllSuccess(messages, updates);
     }
 
-    async markMessagesBehindBarrier(messages: LoggedIOMessage[]): Promise<void> {
+    async markMessagesBehindBarrier(
+        messages: LoggedIOMessage[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
+    ): Promise<void> {
         const repository = await this.entityManager.getRepository(LoggedIOMessageRepository);
-        return repository.markInvalid(messages, 'Message was created before story barrier');
+        return repository.markInvalid(messages, {
+            ...updates,
+            statusReason: 'Message was created before story barrier',
+        });
     }
 
     private getInvalidItems(message: IncomingData): Map<string, ValidatorItemResult> {
