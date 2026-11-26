@@ -1,4 +1,5 @@
 import type { LoggedIOMessage } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
+import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import type { InboundMessageHandlerResponse } from './InboundMessageHandlerResponse.js';
@@ -10,6 +11,15 @@ export interface InboundMessageHandler {
 
     /** Returns valid stored messages after persisting validation failures. */
     handle(message: IOMessageInbound | IOMessageInbound[]): Promise<InboundMessageHandlerResponse>;
+
+    /** Partitions messages by creation time, placing those strictly before the story barrier behind it. */
+    applyStoryBarrier(
+        story: Story,
+        messages: LoggedIOMessage[],
+    ): Promise<{
+        messages: readonly Readonly<LoggedIOMessage>[];
+        messagesBehindBarrier: readonly Readonly<LoggedIOMessage>[];
+    }>;
 
     /** Marks processed messages successful with optional user and story updates. */
     markMessagesSuccessful(

@@ -1368,6 +1368,8 @@ describe('PipelineEngine', () => {
             h.withEntityManager.mockReturnValue({
                 handle: (message) => h.inboundMessageHandler.handle(message),
                 withEntityManager: (manager) => h.inboundMessageHandler.withEntityManager(manager),
+                applyStoryBarrier: (story, messages) =>
+                    h.inboundMessageHandler.applyStoryBarrier(story, messages),
                 markMessagesSuccessful,
             });
 

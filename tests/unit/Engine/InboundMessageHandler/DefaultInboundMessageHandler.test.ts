@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 
 import type { LoggedIOMessage } from '../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { LoggedIOMessageRepository } from '../../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
+import type { Story } from '../../../../src/Contracts/Domain/Story/Story.js';
 import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
 import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
@@ -28,6 +29,14 @@ const createLog = (message: IOMessageInbound, id = 1): LoggedIOMessage => ({
     storyId: null,
     status: 'pending',
     statusReason: null,
+});
+
+const createStory = (storyBarrierAt: Date | null): Story => ({
+    id: 42,
+    contextId: createId('context-one'),
+    status: 'in-progress',
+    currentChapterId: null,
+    storyBarrierAt,
 });
 
 const valid = (message: IOMessageInbound): ValidatorItemResult => ({
@@ -70,6 +79,78 @@ const createHarness = (withRepository = true) => {
 };
 
 describe('DefaultInboundMessageHandler', () => {
+    describe('applyStoryBarrier', () => {
+        test.each([
+            {
+                name: 'a null barrier',
+                barrierAt: null,
+                accepted: [0, 1, 2, 3, 4],
+                behind: [],
+            },
+            {
+                name: 'messages before, at, and after an epoch barrier',
+                barrierAt: 0,
+                accepted: [1, 2, 4],
+                behind: [0, 3],
+            },
+            {
+                name: 'all messages before the barrier',
+                barrierAt: 3,
+                accepted: [],
+                behind: [0, 1, 2, 3, 4],
+            },
+            {
+                name: 'all messages after the barrier',
+                barrierAt: -3,
+                accepted: [0, 1, 2, 3, 4],
+                behind: [],
+            },
+        ])(
+            'partitions $name without changing the input order or objects',
+            async ({ barrierAt, accepted, behind }) => {
+                const h = createHarness();
+                const story = createStory(barrierAt === null ? null : new Date(barrierAt));
+                const messages = [-2, 2, 0, -1, 1].map((time, index) =>
+                    createLog(
+                        { ...createMessage(String(index)), createdAt: new Date(time) },
+                        index + 1,
+                    ),
+                );
+                const snapshot = globalThis.structuredClone({ story, messages });
+                Object.freeze(story);
+                messages.forEach(Object.freeze);
+                Object.freeze(messages);
+
+                const result = await h.handler.applyStoryBarrier(story, messages);
+
+                expect(result).toEqual({
+                    messages: accepted.map((index) => messages[index]),
+                    messagesBehindBarrier: behind.map((index) => messages[index]),
+                });
+                for (const message of [...result.messages, ...result.messagesBehindBarrier]) {
+                    expect(messages).toContain(message);
+                }
+                expect({ story, messages }).toEqual(snapshot);
+                expect(h.entityManager.getRepositoryRequests()).toEqual([]);
+                expect(h.validate).not.toHaveBeenCalled();
+            },
+        );
+
+        test.each([null, new Date(0)])(
+            'handles empty messages with barrier %p',
+            async (barrierAt) => {
+                const h = createHarness();
+
+                await expect(
+                    h.handler.applyStoryBarrier(createStory(barrierAt), []),
+                ).resolves.toEqual({
+                    messages: [],
+                    messagesBehindBarrier: [],
+                });
+            },
+        );
+    });
+
     describe('markMessagesSuccessful', () => {
         test.each([
             undefined,

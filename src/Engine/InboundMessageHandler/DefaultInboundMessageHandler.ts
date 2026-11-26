@@ -1,5 +1,6 @@
 import type { LoggedIOMessage } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import { LoggedIOMessageRepository } from '../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
+import type { Story } from '../../Contracts/Domain/Story/Story.js';
 import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { EntityManager } from '../../Contracts/Persistence/EntityManager.js';
 import type { Validator } from '../Validator/Validator.js';
@@ -42,6 +43,28 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
             contextId: messages[0]?.contextId,
             locale: messages.find((message) => message.locale != null)?.locale ?? undefined,
         };
+    }
+
+    async applyStoryBarrier(
+        story: Story,
+        messages: LoggedIOMessage[],
+    ): Promise<{
+        messages: readonly Readonly<LoggedIOMessage>[];
+        messagesBehindBarrier: readonly Readonly<LoggedIOMessage>[];
+    }> {
+        const barrierAt = story.storyBarrierAt?.getTime();
+        const acceptedMessages: LoggedIOMessage[] = [];
+        const messagesBehindBarrier: LoggedIOMessage[] = [];
+
+        for (const message of messages) {
+            if (barrierAt !== undefined && message.createdAt.getTime() < barrierAt) {
+                messagesBehindBarrier.push(message);
+            } else {
+                acceptedMessages.push(message);
+            }
+        }
+
+        return Promise.resolve({ messages: acceptedMessages, messagesBehindBarrier });
     }
 
     async markMessagesSuccessful(
