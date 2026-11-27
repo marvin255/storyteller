@@ -2,7 +2,7 @@ import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInboun
 import type { ValidatorListResult } from './ValidatorListResult.js';
 
 type ValidatorInput = IOMessageInbound | IOMessageInbound[];
-type Validate = (messages: ValidatorInput) => ValidatorListResult;
+type Validate = (messages: ValidatorInput) => Promise<ValidatorListResult>;
 
-/** Validates inbound messages through a class instance or callback. */
+/** Asynchronously validates inbound messages through a class instance or callback. */
 export type Validator = Readonly<{ validate: Validate }> | Validate;

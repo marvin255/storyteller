@@ -6,7 +6,7 @@ import type { ValidatorListResult } from '../ValidatorListResult.js';
 /** Keeps messages whose context matches the first non-nullish message. */
 export const validatorSameContext = (
     messages: IOMessageInbound | IOMessageInbound[],
-): ValidatorListResult => {
+): Promise<ValidatorListResult> => {
     const items = normalizeMessages(messages);
     const expectedContextId = items[0]?.contextId;
     const validItems: ValidatorItemResult[] = [];
@@ -30,5 +30,5 @@ export const validatorSameContext = (
         }
     }
 
-    return { validItems, invalidItems };
+    return Promise.resolve({ validItems, invalidItems });
 };

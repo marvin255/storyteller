@@ -6,7 +6,7 @@ import type { ValidatorListResult } from '../ValidatorListResult.js';
 /** Keeps the first message for each context and message ID pair. */
 export const validatorUnique = (
     messages: IOMessageInbound | IOMessageInbound[],
-): ValidatorListResult => {
+): Promise<ValidatorListResult> => {
     const seen = new Set<string>();
     const validItems: ValidatorItemResult[] = [];
     const invalidItems: ValidatorItemResult[] = [];
@@ -21,5 +21,5 @@ export const validatorUnique = (
         }
     }
 
-    return { validItems, invalidItems };
+    return Promise.resolve({ validItems, invalidItems });
 };

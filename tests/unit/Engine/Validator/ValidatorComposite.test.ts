@@ -33,7 +33,27 @@ describe('ValidatorComposite', () => {
     });
 
     describe('validate', () => {
-        test('runs mixed validators in order and accumulates rejected results from every stage', () => {
+        test('waits for each validator before passing valid messages to the next stage', async () => {
+            const message = createMessage('accepted');
+            const result = { validItems: [createResult(message)], invalidItems: [] };
+            const pending =
+                Promise.withResolvers<Awaited<ReturnType<ValidatorComposite['validate']>>>();
+            const first = jest
+                .fn<ValidatorComposite['validate']>()
+                .mockReturnValue(pending.promise);
+            const second = jest.fn<ValidatorComposite['validate']>().mockResolvedValue(result);
+            const composite = new ValidatorComposite([first, { validate: second }]);
+
+            const validation = composite.validate(message);
+
+            expect(first).toHaveBeenCalledWith(message);
+            expect(second).not.toHaveBeenCalled();
+            pending.resolve(result);
+            await expect(validation).resolves.toEqual(result);
+            expect(second.mock.calls).toEqual([[[message]]]);
+        });
+
+        test('runs mixed validators in order and accumulates rejected results from every stage', async () => {
             const first = createMessage('first');
             const second = createMessage('second');
             const third = createMessage('third');
@@ -48,28 +68,28 @@ describe('ValidatorComposite', () => {
             const firstValidator = jest.fn<ValidatorComposite['validate']>((messages) => {
                 calls.push('first');
                 expect(messages).toBe(input);
-                return {
+                return Promise.resolve({
                     validItems: [createResult(fourth), createResult(second), createResult(third)],
                     invalidItems: [firstInvalid],
-                };
+                });
             });
             const secondValidator = {
                 validate: jest.fn<ValidatorComposite['validate']>((messages) => {
                     calls.push('second');
                     expect(messages).toEqual([fourth, second, third]);
-                    return {
+                    return Promise.resolve({
                         validItems: [createResult(updatedFourth), createResult(third)],
                         invalidItems: [secondInvalid],
-                    };
+                    });
                 }),
             };
             const thirdValidator = jest.fn<ValidatorComposite['validate']>((messages) => {
                 calls.push('third');
                 expect(messages).toEqual([updatedFourth, third]);
-                return { validItems: [finalValid], invalidItems: [thirdInvalid] };
+                return Promise.resolve({ validItems: [finalValid], invalidItems: [thirdInvalid] });
             });
 
-            const result = new ValidatorComposite([
+            const result = await new ValidatorComposite([
                 firstValidator,
                 secondValidator,
                 thirdValidator,
@@ -83,105 +103,114 @@ describe('ValidatorComposite', () => {
             expect(input).toEqual([first, second, third, fourth]);
         });
 
-        test('passes a single message directly to the first validator', () => {
+        test('passes a single message directly to the first validator', async () => {
             const message = createMessage('single');
             const valid = createResult(message);
-            const validator = jest.fn<ValidatorComposite['validate']>().mockReturnValue({
+            const validator = jest.fn<ValidatorComposite['validate']>().mockResolvedValue({
                 validItems: [valid],
                 invalidItems: [],
             });
 
-            expect(new ValidatorComposite([validator]).validate(message)).toEqual({
+            expect(await new ValidatorComposite([validator]).validate(message)).toEqual({
                 validItems: [valid],
                 invalidItems: [],
             });
             expect(validator.mock.calls).toEqual([[message]]);
         });
 
-        test('preserves the receiver of class validators and supports nested composites', () => {
+        test('preserves the receiver of class validators and supports nested composites', async () => {
             const message = createMessage('nested');
             class MessageValidator {
                 constructor(private readonly acceptedMessage: IOMessageInbound) {}
 
                 validate(): ReturnType<ValidatorComposite['validate']> {
-                    return {
+                    return Promise.resolve({
                         validItems: [createResult(this.acceptedMessage)],
                         invalidItems: [],
-                    };
+                    });
                 }
             }
             const validator: Validator = new MessageValidator(message);
             const nested: Validator = new ValidatorComposite([validator]);
 
-            expect(new ValidatorComposite([nested]).validate(message)).toEqual({
+            expect(await new ValidatorComposite([nested]).validate(message)).toEqual({
                 validItems: [createResult(message)],
                 invalidItems: [],
             });
         });
 
-        test('stops when no valid messages remain and retains every rejection', () => {
+        test('stops when no valid messages remain and retains every rejection', async () => {
             const first = createMessage('first');
             const second = createMessage('second');
             const firstInvalid = createResult(first, false, 'Rejected first');
             const secondInvalid = createResult(second, false, 'Rejected second');
-            const firstValidator = jest.fn<ValidatorComposite['validate']>().mockReturnValue({
+            const firstValidator = jest.fn<ValidatorComposite['validate']>().mockResolvedValue({
                 validItems: [createResult(second)],
                 invalidItems: [firstInvalid],
             });
-            const secondValidator = jest.fn<ValidatorComposite['validate']>().mockReturnValue({
+            const secondValidator = jest.fn<ValidatorComposite['validate']>().mockResolvedValue({
                 validItems: [],
                 invalidItems: [secondInvalid],
             });
             const lastValidator = jest.fn<ValidatorComposite['validate']>();
 
             expect(
-                new ValidatorComposite([firstValidator, secondValidator, lastValidator]).validate([
-                    first,
-                    second,
-                ]),
+                await new ValidatorComposite([
+                    firstValidator,
+                    secondValidator,
+                    lastValidator,
+                ]).validate([first, second]),
             ).toEqual({ validItems: [], invalidItems: [firstInvalid, secondInvalid] });
             expect(lastValidator).not.toHaveBeenCalled();
         });
 
-        test('accepts an empty list of messages', () => {
-            const validator = jest.fn<ValidatorComposite['validate']>().mockReturnValue({
+        test('accepts an empty list of messages', async () => {
+            const validator = jest.fn<ValidatorComposite['validate']>().mockResolvedValue({
                 validItems: [],
                 invalidItems: [],
             });
 
-            expect(new ValidatorComposite([validator]).validate([])).toEqual({
+            expect(await new ValidatorComposite([validator]).validate([])).toEqual({
                 validItems: [],
                 invalidItems: [],
             });
             expect(validator.mock.calls).toEqual([[[]]]);
         });
 
-        test('does not retain invalid results between calls or modify delegate results', () => {
+        test('does not retain invalid results between calls or modify delegate results', async () => {
             const message = createMessage('rejected');
             const invalidItems = Object.freeze([createResult(message, false, 'Rejected')]);
             const delegateResult = Object.freeze({ validItems: [], invalidItems });
             const validator = jest
                 .fn<ValidatorComposite['validate']>()
-                .mockReturnValueOnce(delegateResult)
-                .mockReturnValueOnce({ validItems: [], invalidItems: [] });
+                .mockResolvedValueOnce(delegateResult)
+                .mockResolvedValueOnce({ validItems: [], invalidItems: [] });
             const composite = new ValidatorComposite([validator]);
 
-            expect(composite.validate(message)).toEqual(delegateResult);
-            expect(composite.validate([])).toEqual({ validItems: [], invalidItems: [] });
+            expect(await composite.validate(message)).toEqual(delegateResult);
+            expect(await composite.validate([])).toEqual({ validItems: [], invalidItems: [] });
             expect(delegateResult.invalidItems).toHaveLength(1);
         });
 
-        test('propagates validator errors and stops processing', () => {
-            const error = new Error('Validation failed');
-            const validator = jest.fn<ValidatorComposite['validate']>(() => {
-                throw error;
-            });
-            const nextValidator = jest.fn<ValidatorComposite['validate']>();
+        test.each(['throw', 'rejection'] as const)(
+            'propagates validator errors and stops processing (%s)',
+            async (failure) => {
+                const error = new Error('Validation failed');
+                const validator = jest.fn<ValidatorComposite['validate']>(() => {
+                    if (failure === 'rejection') {
+                        return Promise.reject(error);
+                    }
+                    throw error;
+                });
+                const nextValidator = jest.fn<ValidatorComposite['validate']>();
 
-            expect(() => {
-                new ValidatorComposite([validator, nextValidator]).validate(createMessage('one'));
-            }).toThrow(error);
-            expect(nextValidator).not.toHaveBeenCalled();
-        });
+                await expect(
+                    new ValidatorComposite([validator, nextValidator]).validate(
+                        createMessage('one'),
+                    ),
+                ).rejects.toBe(error);
+                expect(nextValidator).not.toHaveBeenCalled();
+            },
+        );
     });
 });

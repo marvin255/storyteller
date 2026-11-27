@@ -5,12 +5,12 @@ import type { ValidatorListResult } from '../ValidatorListResult.js';
 /** Accepts messages in ascending creation order without changing the input array. */
 export const validatorChronological = (
     messages: IOMessageInbound | IOMessageInbound[],
-): ValidatorListResult => {
+): Promise<ValidatorListResult> => {
     const items = normalizeMessages(messages);
     items.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
-    return {
+    return Promise.resolve({
         validItems: items.map((message) => ({ message, isVallid: true, error: null })),
         invalidItems: [],
-    };
+    });
 };

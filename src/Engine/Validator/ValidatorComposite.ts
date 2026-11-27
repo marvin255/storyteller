@@ -11,13 +11,13 @@ export class ValidatorComposite {
         }
     }
 
-    validate(messages: IOMessageInbound | IOMessageInbound[]): ValidatorListResult {
+    async validate(messages: IOMessageInbound | IOMessageInbound[]): Promise<ValidatorListResult> {
         let currentMessages = messages;
         let validItems: readonly ValidatorItemResult[] = [];
         const invalidItems: ValidatorItemResult[] = [];
 
         for (const validator of this.validators) {
-            const result = this.runValidator(validator, currentMessages);
+            const result = await this.runValidator(validator, currentMessages);
 
             validItems = result.validItems;
             invalidItems.push(...result.invalidItems);
@@ -35,7 +35,7 @@ export class ValidatorComposite {
     private runValidator(
         validator: Validator,
         messages: IOMessageInbound | IOMessageInbound[],
-    ): ValidatorListResult {
+    ): Promise<ValidatorListResult> {
         return typeof validator === 'function' ? validator(messages) : validator.validate(messages);
     }
 }

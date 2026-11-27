@@ -10,7 +10,7 @@ import type { InboundMessageHandlerResponse } from './InboundMessageHandlerRespo
 
 type IncomingData = IOMessageInbound | IOMessageInbound[];
 
-/** Persists inbound and internal messages with their supplied type before validating them. */
+/** Validates inbound and internal messages before persisting them and returning pending logs. */
 export class DefaultInboundMessageHandler implements InboundMessageHandler {
     constructor(
         private readonly validator: Validator,
@@ -22,7 +22,7 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
     }
 
     async handle(message: IncomingData): Promise<InboundMessageHandlerResponse> {
-        const checkedMessages = this.runValidator(message);
+        const checkedMessages = await this.runValidator(message);
 
         const repository = await this.entityManager.getRepository(LoggedIOMessageRepository);
         const storedMessages = await repository.persistInbound(
@@ -78,7 +78,7 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         });
     }
 
-    private runValidator(message: IncomingData): ValidatorListResult {
+    private runValidator(message: IncomingData): Promise<ValidatorListResult> {
         return typeof this.validator === 'function'
             ? this.validator(message)
             : this.validator.validate(message);

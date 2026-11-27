@@ -113,15 +113,17 @@ const createHarness = (operations = [createOperation()]) => {
     const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(createId('external-message'));
     const logger = createTestLogger();
     const validate = jest
-        .fn<(message: IOMessageInbound | IOMessageInbound[]) => ValidatorListResult>()
-        .mockImplementation((message) => ({
-            validItems: (Array.isArray(message) ? message : [message]).map((item) => ({
-                message: item,
-                isVallid: true,
-                error: null,
-            })),
-            invalidItems: [],
-        }));
+        .fn<(message: IOMessageInbound | IOMessageInbound[]) => Promise<ValidatorListResult>>()
+        .mockImplementation((message) =>
+            Promise.resolve({
+                validItems: (Array.isArray(message) ? message : [message]).map((item) => ({
+                    message: item,
+                    isVallid: true,
+                    error: null,
+                })),
+                invalidItems: [],
+            }),
+        );
     const inboundMessageHandler = new DefaultInboundMessageHandler(validate, entityManager);
     const handleIncoming = jest.spyOn(inboundMessageHandler, 'handle');
     const applyStoryBarrier = jest.spyOn(inboundMessageHandler, 'applyStoryBarrier');
@@ -568,7 +570,7 @@ describe('PipelineEngine', () => {
                 createLoggedMessage({ id: 4, locale: createLocale('cs') }),
             ];
             h.repositories.messages.persistInbound.mockResolvedValue(messages);
-            h.validate.mockReturnValue({
+            h.validate.mockResolvedValue({
                 validItems: [{ message: h.input, isVallid: true, error: null }],
                 invalidItems: [{ message: rejected, isVallid: false, error: 'Rejected' }],
             });
