@@ -320,32 +320,32 @@ describe('DefaultInboundMessageHandler', () => {
             original.repository.persistInbound.mockResolvedValue([originalLog]);
             replacement.repository.persistInbound.mockResolvedValue([replacementLog]);
             original.validate.mockReturnValue({
-                validItems: [],
-                invalidItems: [invalid(message, 'Rejected by original validator')],
+                validItems: [valid(message)],
+                invalidItems: [],
             });
 
             const handler = original.handler.withEntityManager(replacement.entityManager);
 
             await expect(handler.handle(message)).resolves.toEqual({
-                messages: [],
-                contextId: undefined,
-                locale: undefined,
+                messages: [replacementLog],
+                contextId: message.contextId,
+                locale: message.locale,
             });
             expect(original.entityManager.getRepositoryRequests()).toEqual([]);
             expect(replacement.entityManager.getRepositoryRequests()).toEqual([
                 LoggedIOMessageRepository,
             ]);
-            expect(replacement.repository.persistInbound.mock.calls).toEqual([[message]]);
-            expect(replacement.repository.markInvalid.mock.calls).toEqual([
-                [replacementLog, { statusReason: 'Rejected by original validator' }],
-            ]);
+            expect(replacement.repository.persistInbound.mock.calls).toEqual([[[message]]]);
+            expect(replacement.repository.markInvalid).not.toHaveBeenCalled();
 
-            await original.handler.handle(message);
+            await expect(original.handler.handle(message)).resolves.toEqual({
+                messages: [originalLog],
+                contextId: message.contextId,
+                locale: message.locale,
+            });
 
-            expect(original.repository.persistInbound.mock.calls).toEqual([[message]]);
-            expect(original.repository.markInvalid.mock.calls).toEqual([
-                [originalLog, { statusReason: 'Rejected by original validator' }],
-            ]);
+            expect(original.repository.persistInbound.mock.calls).toEqual([[[message]]]);
+            expect(original.repository.markInvalid).not.toHaveBeenCalled();
             expect(replacement.repository.persistInbound).toHaveBeenCalledTimes(1);
             expect(original.validate.mock.calls).toEqual([[message], [message]]);
         });
@@ -368,18 +368,19 @@ describe('DefaultInboundMessageHandler', () => {
                 locales: [null, null],
                 expected: undefined,
             },
-        ])('returns $name from valid stored messages', async ({ locales, expected }) => {
+        ])('returns $name from pending stored messages', async ({ locales, expected }) => {
             const h = createHarness();
-            const message = createMessage();
-            const messages = locales.map((locale, index) => ({
+            const input = locales.map((_, index) => createMessage(String(index)));
+            const messages = input.map((message, index) => ({
                 ...createLog(message, index + 1),
-                locale,
+                locale: locales[index] ?? null,
             }));
             h.repository.persistInbound.mockResolvedValue(messages);
+            h.validate.mockReturnValue({ validItems: input.map(valid), invalidItems: [] });
 
-            await expect(h.handler.handle(message)).resolves.toEqual({
+            await expect(h.handler.handle(input)).resolves.toEqual({
                 messages,
-                contextId: message.contextId,
+                contextId: input[0]?.contextId,
                 locale: expected,
             });
         });
@@ -390,7 +391,7 @@ describe('DefaultInboundMessageHandler', () => {
             { type: 'inbound', batch: true },
             { type: 'internal', batch: true },
         ] as const)(
-            'stores the complete $type input before validation (batch: $batch)',
+            'validates $type input before persisting valid messages as an array (batch: $batch)',
             async ({ type, batch }) => {
                 const h = createHarness();
                 const first = { ...createMessage(), type };
@@ -399,58 +400,43 @@ describe('DefaultInboundMessageHandler', () => {
                 const stored = batch
                     ? [createLog(first), createLog(second, 2)]
                     : [createLog(first)];
-                let finishPersistence: (messages: LoggedIOMessage[]) => void = () => {
-                    throw new Error('Persistence has not started');
-                };
-                h.repository.persistInbound.mockImplementation(
-                    () =>
-                        new Promise((resolve) => {
-                            finishPersistence = resolve;
-                        }),
-                );
-                h.validate.mockReturnValue({
-                    validItems: (batch ? [first, second] : [first]).map(valid),
-                    invalidItems: [],
+                const validMessages = batch ? [first, second] : [first];
+                h.repository.persistInbound.mockImplementation(() => {
+                    expect(h.validate.mock.calls).toEqual([[input]]);
+                    return Promise.resolve(stored);
+                });
+                h.validate.mockImplementation(() => {
+                    expect(h.entityManager.getRepositoryRequests()).toEqual([]);
+                    return { validItems: validMessages.map(valid), invalidItems: [] };
                 });
 
-                const response = h.handler.handle(input);
-                await Promise.resolve();
-
-                expect(h.entityManager.getRepositoryRequests()).toEqual([
-                    LoggedIOMessageRepository,
-                ]);
-                expect(h.repository.persistInbound.mock.calls).toEqual([[input]]);
-                expect(h.validate).not.toHaveBeenCalled();
-                finishPersistence(stored);
-                await expect(response).resolves.toEqual({
+                await expect(h.handler.handle(input)).resolves.toEqual({
                     messages: stored,
                     contextId: first.contextId,
                     locale: first.locale,
                 });
+                expect(h.entityManager.getRepositoryRequests()).toEqual([
+                    LoggedIOMessageRepository,
+                ]);
+                expect(h.repository.persistInbound.mock.calls).toEqual([[validMessages]]);
                 expect(h.validate.mock.calls).toEqual([[input]]);
                 expect(h.repository.markInvalid).not.toHaveBeenCalled();
             },
         );
 
-        test('persists each rejection reason and returns valid stored logs in persistence order', async () => {
+        test('persists only validator-provided valid messages and returns logs in persistence order', async () => {
             const h = createHarness();
             const first = createMessage('first');
             const second = createMessage('second');
             const rejected: IOMessageInbound = { ...createMessage('rejected'), type: 'internal' };
             const withoutReason = createMessage('no-reason');
-            const firstLog = createLog(first);
+            const validatedFirst = { ...first, content: 'Validated input' };
+            const firstLog = createLog(validatedFirst);
             const secondLog = createLog(second, 2);
-            const rejectedLog = createLog(rejected, 3);
-            const noReasonLog = createLog(withoutReason, 4);
             const input = [rejected, first, withoutReason, second];
-            h.repository.persistInbound.mockResolvedValue([
-                secondLog,
-                rejectedLog,
-                firstLog,
-                noReasonLog,
-            ]);
+            h.repository.persistInbound.mockResolvedValue([secondLog, firstLog]);
             h.validate.mockReturnValue({
-                validItems: [valid({ ...first }), valid({ ...second })],
+                validItems: [valid(validatedFirst), valid(second)],
                 invalidItems: [
                     invalid({ ...rejected }, 'Rejected by validator'),
                     invalid(withoutReason, null),
@@ -462,41 +448,49 @@ describe('DefaultInboundMessageHandler', () => {
                 contextId: second.contextId,
                 locale: second.locale,
             });
-            expect(h.repository.markInvalid.mock.calls).toEqual([
-                [rejectedLog, { statusReason: 'Rejected by validator' }],
-                [noReasonLog, { statusReason: null }],
-            ]);
+            expect(h.validate.mock.calls).toEqual([[input]]);
+            expect(h.repository.persistInbound.mock.calls).toEqual([[[validatedFirst, second]]]);
+            expect(h.repository.markInvalid).not.toHaveBeenCalled();
             expect(firstLog.status).toBe('pending');
             expect(secondLog.status).toBe('pending');
         });
 
-        test('matches both context and message IDs and derives context from valid messages', async () => {
+        test('returns only pending logs and derives context and locale from them', async () => {
             const h = createHarness();
-            const rejected = createMessage();
-            const accepted = {
-                ...rejected,
+            const processed = (['success', 'invalid', 'fail'] as const).map((status, index) => ({
+                ...createLog(createMessage(status), index + 1),
+                status,
+            }));
+            const firstPending: LoggedIOMessage = {
+                ...createLog(createMessage('first-pending'), 4),
                 contextId: createId('other-context'),
+                locale: null,
+            };
+            const secondPending: LoggedIOMessage = {
+                ...createLog(createMessage('second-pending'), 5),
                 locale: createLocale('cs'),
             };
-            const rejectedLog = createLog(rejected);
-            const acceptedLog = createLog(accepted, 2);
-            h.repository.persistInbound.mockResolvedValue([rejectedLog, acceptedLog]);
+            const input = [
+                ...processed.map((message) => createMessage(message.status)),
+                { ...createMessage('first-pending'), contextId: firstPending.contextId },
+                { ...createMessage('second-pending'), locale: createLocale('cs') },
+            ];
+            const messages = [...processed, firstPending, secondPending];
+            h.repository.persistInbound.mockResolvedValue(messages);
             h.validate.mockReturnValue({
-                validItems: [valid(accepted)],
-                invalidItems: [invalid(rejected, 'Wrong context')],
+                validItems: input.map(valid),
+                invalidItems: [],
             });
 
-            await expect(h.handler.handle([rejected, accepted])).resolves.toEqual({
-                messages: [acceptedLog],
-                contextId: accepted.contextId,
-                locale: accepted.locale,
+            await expect(h.handler.handle(input)).resolves.toEqual({
+                messages: [firstPending, secondPending],
+                contextId: firstPending.contextId,
+                locale: secondPending.locale,
             });
-            expect(h.repository.markInvalid.mock.calls).toEqual([
-                [rejectedLog, { statusReason: 'Wrong context' }],
-            ]);
+            expect(h.repository.markInvalid).not.toHaveBeenCalled();
         });
 
-        test('does not return a log also rejected as a duplicate', async () => {
+        test('returns the valid pending log when another input is rejected as a duplicate', async () => {
             const h = createHarness();
             const message = createMessage();
             const stored = createLog(message);
@@ -507,13 +501,12 @@ describe('DefaultInboundMessageHandler', () => {
             });
 
             await expect(h.handler.handle([message, { ...message }])).resolves.toEqual({
-                messages: [],
-                contextId: undefined,
-                locale: undefined,
+                messages: [stored],
+                contextId: message.contextId,
+                locale: message.locale,
             });
-            expect(h.repository.markInvalid.mock.calls).toEqual([
-                [stored, { statusReason: 'Duplicate message detected' }],
-            ]);
+            expect(h.repository.persistInbound.mock.calls).toEqual([[[message]]]);
+            expect(h.repository.markInvalid).not.toHaveBeenCalled();
         });
 
         test.each([false, true])(
@@ -521,8 +514,6 @@ describe('DefaultInboundMessageHandler', () => {
             async (empty) => {
                 const h = createHarness();
                 const message = createMessage();
-                const stored = createLog(message);
-                h.repository.persistInbound.mockResolvedValue(empty ? [] : [stored]);
                 h.validate.mockReturnValue({
                     validItems: [],
                     invalidItems: empty ? [] : [invalid(message, 'Invalid')],
@@ -533,7 +524,25 @@ describe('DefaultInboundMessageHandler', () => {
                     contextId: undefined,
                     locale: undefined,
                 });
-                expect(h.repository.markInvalid).toHaveBeenCalledTimes(empty ? 0 : 1);
+                expect(h.repository.persistInbound.mock.calls).toEqual([[[]]]);
+                expect(h.repository.markInvalid).not.toHaveBeenCalled();
+            },
+        );
+
+        test.each(['success', 'invalid', 'fail'] as const)(
+            'returns no messages, context, or locale when all stored logs have status %s',
+            async (status) => {
+                const h = createHarness();
+                const message = createMessage();
+                h.validate.mockReturnValue({ validItems: [valid(message)], invalidItems: [] });
+                h.repository.persistInbound.mockResolvedValue([{ ...createLog(message), status }]);
+
+                await expect(h.handler.handle(message)).resolves.toEqual({
+                    messages: [],
+                    contextId: undefined,
+                    locale: undefined,
+                });
+                expect(h.repository.markInvalid).not.toHaveBeenCalled();
             },
         );
 
@@ -557,9 +566,10 @@ describe('DefaultInboundMessageHandler', () => {
                 contextId: message.contextId,
                 locale: message.locale,
             });
+            expect(h.repository.persistInbound.mock.calls).toEqual([[[message]]]);
         });
 
-        test.each(['repository', 'persistence', 'validation', 'invalid status'] as const)(
+        test.each(['repository', 'persistence', 'validation'] as const)(
             'propagates errors from %s',
             async (stage) => {
                 const h = createHarness(stage !== 'repository');
@@ -571,8 +581,8 @@ describe('DefaultInboundMessageHandler', () => {
                 );
                 h.repository.persistInbound.mockResolvedValue([createLog(message)]);
                 h.validate.mockReturnValue({
-                    validItems: [],
-                    invalidItems: [invalid(message, 'Invalid')],
+                    validItems: [valid(message)],
+                    invalidItems: [],
                 });
                 if (stage === 'persistence') {
                     h.repository.persistInbound.mockRejectedValue(error);
@@ -580,17 +590,17 @@ describe('DefaultInboundMessageHandler', () => {
                     h.validate.mockImplementation(() => {
                         throw error;
                     });
-                } else if (stage === 'invalid status') {
-                    h.repository.markInvalid.mockRejectedValue(error);
                 }
 
                 await expect(h.handler.handle(message)).rejects.toThrow(error);
-                if (stage === 'repository' || stage === 'persistence') {
-                    expect(h.validate).not.toHaveBeenCalled();
+                expect(h.validate.mock.calls).toEqual([[message]]);
+                if (stage === 'validation') {
+                    expect(h.entityManager.getRepositoryRequests()).toEqual([]);
                 }
-                if (stage !== 'invalid status') {
-                    expect(h.repository.markInvalid).not.toHaveBeenCalled();
+                if (stage !== 'persistence') {
+                    expect(h.repository.persistInbound).not.toHaveBeenCalled();
                 }
+                expect(h.repository.markInvalid).not.toHaveBeenCalled();
             },
         );
     });

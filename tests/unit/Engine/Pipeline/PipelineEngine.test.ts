@@ -113,8 +113,15 @@ const createHarness = (operations = [createOperation()]) => {
     const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(createId('external-message'));
     const logger = createTestLogger();
     const validate = jest
-        .fn<() => ValidatorListResult>()
-        .mockReturnValue({ validItems: [], invalidItems: [] });
+        .fn<(message: IOMessageInbound | IOMessageInbound[]) => ValidatorListResult>()
+        .mockImplementation((message) => ({
+            validItems: (Array.isArray(message) ? message : [message]).map((item) => ({
+                message: item,
+                isVallid: true,
+                error: null,
+            })),
+            invalidItems: [],
+        }));
     const inboundMessageHandler = new DefaultInboundMessageHandler(validate, entityManager);
     const handleIncoming = jest.spyOn(inboundMessageHandler, 'handle');
     const applyStoryBarrier = jest.spyOn(inboundMessageHandler, 'applyStoryBarrier');
@@ -335,7 +342,9 @@ describe('PipelineEngine', () => {
                 expect(h.handleIncoming).toHaveBeenCalledTimes(1);
                 expect(h.handleIncoming.mock.calls[0]?.[0]).toBe(input);
                 expect(h.repositories.messages.persistInbound).toHaveBeenCalledTimes(1);
-                expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith(input);
+                expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith(
+                    batch ? input : [input],
+                );
                 expect(
                     h.repositories.stories.findOrCreateActiveStoryForContextId,
                 ).toHaveBeenCalledTimes(1);
@@ -558,12 +567,9 @@ describe('PipelineEngine', () => {
                 createLoggedMessage({ id: 3, locale: null }),
                 createLoggedMessage({ id: 4, locale: createLocale('cs') }),
             ];
-            h.repositories.messages.persistInbound.mockResolvedValue([
-                createLoggedMessage({ ...rejected, locale: createLocale('de') }),
-                ...messages,
-            ]);
+            h.repositories.messages.persistInbound.mockResolvedValue(messages);
             h.validate.mockReturnValue({
-                validItems: [],
+                validItems: [{ message: h.input, isVallid: true, error: null }],
                 invalidItems: [{ message: rejected, isVallid: false, error: 'Rejected' }],
             });
 
@@ -576,10 +582,16 @@ describe('PipelineEngine', () => {
                 logger: h.logger,
                 locale: createLocale('cs'),
             });
-            expect(h.repositories.messages.markInvalid).toHaveBeenCalledWith(
-                expect.objectContaining({ messageContextId: rejected.messageContextId }),
-                { statusReason: 'Rejected' },
-            );
+            expect(h.repositories.messages.persistInbound).toHaveBeenCalledWith([h.input]);
+            expect(h.repositories.messages.markInvalid.mock.calls).toEqual([
+                [
+                    [],
+                    {
+                        storyId: h.story.id,
+                        statusReason: 'Message was created before story barrier',
+                    },
+                ],
+            ]);
             expect(h.repositories.messages.markAllSuccess).toHaveBeenCalledWith(messages, {
                 storyId: h.story.id,
             });
@@ -731,7 +743,9 @@ describe('PipelineEngine', () => {
                 }),
             ]);
             expect(h.handleIncoming.mock.calls).toEqual(handle.mock.calls);
-            expect(h.repositories.messages.persistInbound.mock.calls).toEqual(handle.mock.calls);
+            expect(h.repositories.messages.persistInbound.mock.calls).toEqual(
+                handle.mock.calls.map(([input]) => [Array.isArray(input) ? input : [input]]),
+            );
             const recursionLogs = h.logger
                 .getEntries()
                 .filter((entry) => entry.message === 'Recoursively handling internal messages');
@@ -1508,7 +1522,7 @@ describe('PipelineEngine', () => {
                     },
                 ]),
             );
-            expect(h.repositories.messages.persistInbound.mock.calls).toEqual([[h.input]]);
+            expect(h.repositories.messages.persistInbound.mock.calls).toEqual([[[h.input]]]);
             expect(h.repositories.messages.persistOutbound.mock.calls).toEqual([
                 [
                     replies.map((reply) => ({ ...reply, contextId: h.story.contextId })),
