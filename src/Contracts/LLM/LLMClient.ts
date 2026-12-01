@@ -1,3 +1,5 @@
+import type { LLMJsonRequest } from './LLMJsonRequest.js';
+import type { LLMJsonResponse } from './LLMJsonResponse.js';
 import type { LLMRequest } from './LLMRequest.js';
 import type { LLMResponse } from './LLMResponse.js';
 
@@ -9,4 +11,7 @@ export interface LLMClient {
      * Generates text based on the provided request.
      */
     generateText(request: LLMRequest): Promise<LLMResponse>;
+
+    /** Generates JSON validated against the required schema for this request. */
+    generateJson<T>(request: LLMJsonRequest<T>): Promise<LLMJsonResponse<T>>;
 }

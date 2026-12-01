@@ -5,6 +5,9 @@ import type { LLMMessage } from '../../../src/Contracts/LLM/LLMMessage.js';
 import type { LLMResponse } from '../../../src/Contracts/LLM/LLMResponse.js';
 import { LLMChatImpl } from '../../../src/LLM/LLMChatImpl.js';
 
+const generateJson: LLMClient['generateJson'] = () =>
+    Promise.reject(new Error('Unexpected JSON generation.'));
+
 const user = (text: string): LLMMessage<'user'> => ({ role: 'user', text });
 const assistant = (text: string): LLMMessage<'assistant'> => ({ role: 'assistant', text });
 
@@ -16,7 +19,7 @@ describe('LLMChatImpl', () => {
                 .mockResolvedValueOnce({ message: assistant('First reply') })
                 .mockResolvedValueOnce({ message: assistant('Second reply') });
             const chat = new LLMChatImpl({
-                client: { generateText },
+                client: { generateText, generateJson },
                 instructions: 'Tell a story.',
             });
 
@@ -56,7 +59,7 @@ describe('LLMChatImpl', () => {
                     return firstResponse.promise;
                 })
                 .mockResolvedValueOnce({ message: assistant('Second reply') });
-            const chat = new LLMChatImpl({ client: { generateText } });
+            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
             const secondInput = { role: 'user' as const, text: 'Second' };
 
             const first = chat.newMessage(user('First'));
@@ -100,7 +103,7 @@ describe('LLMChatImpl', () => {
                         return Promise.reject(error);
                     })
                     .mockResolvedValueOnce({ message: assistant('Recovered') });
-                const chat = new LLMChatImpl({ client: { generateText } });
+                const chat = new LLMChatImpl({ client: { generateText, generateJson } });
 
                 const first = chat.newMessage(user('First'));
                 const second = chat.newMessage(user('Second'));
@@ -122,7 +125,10 @@ describe('LLMChatImpl', () => {
             const generateText = jest
                 .fn<LLMClient['generateText']>()
                 .mockResolvedValue({ message: assistant('Recovered') });
-            const chat = new LLMChatImpl({ client: { generateText }, messageProvider });
+            const chat = new LLMChatImpl({
+                client: { generateText, generateJson },
+                messageProvider,
+            });
 
             const first = chat.newMessage(user('First'));
             const second = chat.newMessage(user('Second'));
@@ -145,7 +151,10 @@ describe('LLMChatImpl', () => {
             const generateText = jest
                 .fn<LLMClient['generateText']>()
                 .mockResolvedValue({ message: assistant('New reply') });
-            const chat = new LLMChatImpl({ client: { generateText }, messageProvider });
+            const chat = new LLMChatImpl({
+                client: { generateText, generateJson },
+                messageProvider,
+            });
 
             const firstRead = chat.getAllMessages();
             const secondRead = chat.getAllMessages();
@@ -185,7 +194,10 @@ describe('LLMChatImpl', () => {
             const generateText = jest
                 .fn<LLMClient['generateText']>()
                 .mockResolvedValue({ message: assistant('Recovered') });
-            const chat = new LLMChatImpl({ client: { generateText }, messageProvider });
+            const chat = new LLMChatImpl({
+                client: { generateText, generateJson },
+                messageProvider,
+            });
 
             const reads = Promise.all([chat.getAllMessages(), chat.getAllMessages()]);
             const rejection = expect(reads).rejects.toBe(error);
@@ -205,7 +217,7 @@ describe('LLMChatImpl', () => {
             const generateText = jest
                 .fn<LLMClient['generateText']>()
                 .mockResolvedValue({ message: assistant('Reply') });
-            const chat = new LLMChatImpl({ client: { generateText } });
+            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
             await chat.newMessage(user('New'));
 
             const messages = await chat.getAllMessages();
@@ -223,7 +235,7 @@ describe('LLMChatImpl', () => {
             const generateText = jest
                 .fn<LLMClient['generateText']>()
                 .mockResolvedValue({ message: assistant('Reply') });
-            const chat = new LLMChatImpl({ client: { generateText } });
+            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
             await chat.newMessage(user('New'));
 
             const messages = await chat.getNewMessages();

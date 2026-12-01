@@ -4,6 +4,9 @@ import type { LLMClient } from '../../../src/Contracts/LLM/LLMClient.js';
 import type { LLMMessage } from '../../../src/Contracts/LLM/LLMMessage.js';
 import { createLLMChat } from '../../../src/LLM/createLLMChat.js';
 
+const generateJson: LLMClient['generateJson'] = () =>
+    Promise.reject(new Error('Unexpected JSON generation.'));
+
 describe('createLLMChat', () => {
     test('creates a usable chat with the configured client, instructions, and history provider', async () => {
         const history: LLMMessage[] = [
@@ -18,7 +21,7 @@ describe('createLLMChat', () => {
             .mockResolvedValue({ message: reply });
 
         const chat = createLLMChat({
-            client: { generateText },
+            client: { generateText, generateJson },
             instructions: 'Tell a story.',
             messageProvider,
         });
@@ -42,7 +45,7 @@ describe('createLLMChat', () => {
         const generateText = jest
             .fn<LLMClient['generateText']>()
             .mockResolvedValue({ message: reply });
-        const config = { client: { generateText } };
+        const config = { client: { generateText, generateJson } };
 
         const first = createLLMChat(config);
         const second = createLLMChat(config);

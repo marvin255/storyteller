@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import type { ApplicationConfig } from '../../../src/Contracts/Config/ApplicationConfig.js';
 import type { LLMClient } from '../../../src/Contracts/LLM/LLMClient.js';
 
+const generateJson: LLMClient['generateJson'] = () =>
+    Promise.reject(new Error('Unexpected JSON generation.'));
+
 const modelInstance = { name: 'model instance' };
-const client = { generateText: jest.fn<LLMClient['generateText']>() };
+const client = { generateText: jest.fn<LLMClient['generateText']>(), generateJson };
 const createModel = jest.fn((_model: string) => modelInstance);
 const createOpenAI = jest.fn((_settings: { apiKey?: string }) => createModel);
 const createAnthropic = jest.fn((_settings: { apiKey?: string }) => createModel);
