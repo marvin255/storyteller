@@ -1,15 +1,15 @@
 import { generateText, type LanguageModel, type ModelMessage, Output } from 'ai';
 
 import type { LLMClient } from '../Contracts/LLM/LLMClient.js';
-import type { LLMJsonRequest } from '../Contracts/LLM/LLMJsonRequest.js';
-import type { LLMJsonResponse } from '../Contracts/LLM/LLMJsonResponse.js';
 import type { LLMRequest } from '../Contracts/LLM/LLMRequest.js';
+import type { LLMRequestJson } from '../Contracts/LLM/LLMRequestJson.js';
 import type { LLMResponse } from '../Contracts/LLM/LLMResponse.js';
+import type { LLMResponseJson } from '../Contracts/LLM/LLMResponseJson.js';
 
 /**
- * AISDKLLMClient is a client for interacting with the AI SDK's language model.
+ * LLMClientAISDK is a client for interacting with the AI SDK's language model.
  */
-export class AISDKLLMClient implements LLMClient {
+export class LLMClientAISDK implements LLMClient {
     constructor(private readonly model: LanguageModel) {}
 
     /**
@@ -27,7 +27,7 @@ export class AISDKLLMClient implements LLMClient {
     }
 
     /** Generates JSON using the schema supplied for this request. */
-    async generateJson<T>(request: LLMJsonRequest<T>): Promise<LLMJsonResponse<T>> {
+    async generateJson<T>(request: LLMRequestJson<T>): Promise<LLMResponseJson<T>> {
         const response = await generateText({
             ...this.createGenerateParams(request),
             output: Output.object({ schema: request.schema }),

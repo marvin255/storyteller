@@ -1,5 +1,7 @@
 import type { LLMChat, LLMChatConfig } from '../Contracts/LLM/LLMChat.js';
 import type { LLMMessage } from '../Contracts/LLM/LLMMessage.js';
+import type { LLMRequest } from '../Contracts/LLM/LLMRequest.js';
+import type { LLMResponse } from '../Contracts/LLM/LLMResponse.js';
 
 /** Manages chat history, handling one user message and assistant reply at a time. */
 export class LLMChatImpl implements LLMChat {
@@ -15,14 +17,11 @@ export class LLMChatImpl implements LLMChat {
      * Queues a user message and returns its assistant reply.
      * Failures reach the caller without blocking later turns.
      */
-    newMessage(request: LLMMessage<'user'>): Promise<LLMMessage<'assistant'>> {
-        const message = { ...request };
-        const turn = this.pendingTurn.then(() => this.sendMessage(message));
-        this.pendingTurn = turn.then(
-            () => undefined,
-            () => undefined,
+    async newMessage(request: LLMMessage<'user'>): Promise<LLMMessage<'assistant'>> {
+        const response = await this.enqueueMessage(request, (generationRequest) =>
+            this.config.client.generateText(generationRequest),
         );
-        return turn;
+        return response.message;
     }
 
     /** Returns copies of loaded history and messages added in this chat. */
@@ -40,15 +39,32 @@ export class LLMChatImpl implements LLMChat {
         return Promise.resolve(messagesCopies);
     }
 
-    /** Adds the user message, generates a reply, and saves it to the chat. */
-    private async sendMessage(message: LLMMessage<'user'>): Promise<LLMMessage<'assistant'>> {
+    /** Queues text and JSON turns together, preserving their individual response types. */
+    protected enqueueMessage<R extends LLMResponse>(
+        request: LLMMessage<'user'>,
+        generate: (request: LLMRequest) => Promise<R>,
+    ): Promise<R> {
+        const message = { ...request };
+        const turn = this.pendingTurn.then(() => this.sendMessage(message, generate));
+        this.pendingTurn = turn.then(
+            () => undefined,
+            () => undefined,
+        );
+        return turn;
+    }
+
+    /** Adds the user message, generates a reply, and saves only its message to history. */
+    private async sendMessage<R extends LLMResponse>(
+        message: LLMMessage<'user'>,
+        generate: (request: LLMRequest) => Promise<R>,
+    ): Promise<R> {
         this.newMessages.push(message);
-        const response = await this.config.client.generateText({
+        const response = await generate({
             instructions: this.config.instructions,
             messages: await this.getAllMessages(),
         });
         this.newMessages.push({ ...response.message });
-        return response.message;
+        return response;
     }
 
     /** Shares and caches the history load; failed loads can be retried. */

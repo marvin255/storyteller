@@ -18,7 +18,7 @@ const generateText =
 // Native ESM modules must be mocked before dynamically importing the module under test.
 jest.unstable_mockModule('ai', () => ({ generateText, Output }));
 
-const { AISDKLLMClient } = await import('../../../src/LLM/AISDKLLMClient.js');
+const { LLMClientAISDK } = await import('../../../src/LLM/LLMClientAISDK.js');
 
 const model = 'test/model';
 
@@ -38,7 +38,7 @@ const createModel = (...texts: string[]) =>
         })),
     });
 
-describe('AISDKLLMClient', () => {
+describe('LLMClientAISDK', () => {
     beforeEach(() => {
         generateText.mockReset();
         generateText.mockResolvedValue({ text: 'The story continues.' });
@@ -55,7 +55,7 @@ describe('AISDKLLMClient', () => {
                 ] as const),
             });
 
-            await new AISDKLLMClient(model).generateText(request);
+            await new LLMClientAISDK(model).generateText(request);
 
             expect(generateText.mock.calls).toStrictEqual([
                 [
@@ -76,7 +76,7 @@ describe('AISDKLLMClient', () => {
             ['omitted', {}],
             ['empty', { instructions: '' }],
         ] as const)('omits %s instructions from the SDK options', async (_name, instructions) => {
-            await new AISDKLLMClient(model).generateText({
+            await new LLMClientAISDK(model).generateText({
                 ...instructions,
                 messages: [{ role: 'user', text: 'Hello!' }],
             });
@@ -87,7 +87,7 @@ describe('AISDKLLMClient', () => {
         });
 
         test('passes an empty conversation to the SDK', async () => {
-            await new AISDKLLMClient(model).generateText({ messages: [] });
+            await new LLMClientAISDK(model).generateText({ messages: [] });
 
             expect(generateText.mock.calls).toStrictEqual([[{ model, messages: [] }]]);
         });
@@ -98,7 +98,7 @@ describe('AISDKLLMClient', () => {
                 generateText.mockResolvedValue({ text });
 
                 await expect(
-                    new AISDKLLMClient(model).generateText({
+                    new LLMClientAISDK(model).generateText({
                         messages: [{ role: 'user', text: 'Continue.' }],
                     }),
                 ).resolves.toStrictEqual({ message: { role: 'assistant', text } });
@@ -109,7 +109,7 @@ describe('AISDKLLMClient', () => {
             const error = new Error('Provider unavailable');
             generateText.mockRejectedValue(error);
 
-            await expect(new AISDKLLMClient(model).generateText({ messages: [] })).rejects.toBe(
+            await expect(new LLMClientAISDK(model).generateText({ messages: [] })).rejects.toBe(
                 error,
             );
             expect(generateText).toHaveBeenCalledTimes(1);
@@ -121,7 +121,7 @@ describe('AISDKLLMClient', () => {
                 throw error;
             });
 
-            await expect(new AISDKLLMClient(model).generateText({ messages: [] })).rejects.toBe(
+            await expect(new LLMClientAISDK(model).generateText({ messages: [] })).rejects.toBe(
                 error,
             );
             expect(generateText).toHaveBeenCalledTimes(1);
@@ -137,7 +137,7 @@ describe('AISDKLLMClient', () => {
                 title: z.string().describe('The encounter title'),
                 choices: z.array(z.string()),
             });
-            const client: LLMClient = new AISDKLLMClient(provider);
+            const client: LLMClient = new LLMClientAISDK(provider);
 
             const response = await client.generateJson({
                 instructions: 'Tell a story.',
@@ -178,7 +178,7 @@ describe('AISDKLLMClient', () => {
 
         test('reuses one client for different schemas and subsequent plain text requests', async () => {
             generateText.mockImplementation((options) => generateSDKText(options));
-            const client = new AISDKLLMClient(
+            const client = new LLMClientAISDK(
                 createModel('{"title":"Forest"}', '{"count":3}', 'Done.'),
             );
 
@@ -203,7 +203,7 @@ describe('AISDKLLMClient', () => {
             'rejects output %j that cannot be parsed or validated against the schema',
             async (text) => {
                 generateText.mockImplementation((options) => generateSDKText(options));
-                const client = new AISDKLLMClient(createModel(text));
+                const client = new LLMClientAISDK(createModel(text));
 
                 await expect(
                     client.generateJson({
@@ -220,7 +220,7 @@ describe('AISDKLLMClient', () => {
             generateText.mockRejectedValue(error);
 
             await expect(
-                new AISDKLLMClient(model).generateJson({
+                new LLMClientAISDK(model).generateJson({
                     messages,
                     schema: z.object({ title: z.string() }),
                 }),
