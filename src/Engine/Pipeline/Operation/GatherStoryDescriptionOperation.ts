@@ -25,7 +25,9 @@ const PROMPT_CONVERSATION = 'gather_story_conversation';
 const storyDescriptionSchema = z.object({
     isCompleted: z
         .boolean()
-        .describe('True when all requirements are collected and story generation can begin.'),
+        .describe(
+            'True when you choose to finish gathering requirements and begin story generation.',
+        ),
     description: z
         .string()
         .describe('Summarize the story requirements collected so far. Do not invent details.'),

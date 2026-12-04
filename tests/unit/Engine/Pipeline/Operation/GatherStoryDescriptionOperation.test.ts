@@ -266,6 +266,27 @@ describe('GatherStoryDescriptionOperation', () => {
             });
         });
 
+        test('allows gathering to finish with all story details still unknown', async () => {
+            const h = createHarness(true);
+            const json = { ...h.json, description: '', genre: '', narrativeStyle: '' };
+            h.jsonGeneration.mockResolvedValue({
+                json,
+                message: { role: 'assistant', text: JSON.stringify(json) },
+            });
+
+            const result = await h.operation.run(createContext());
+
+            expect(h.llmChatProvider.mock.calls[0]?.[0].schema.safeParse(json).success).toBe(true);
+            expect(result.storyChanges).toEqual({
+                status: 'description-gathered',
+                description: null,
+                genre: null,
+                narrativeStyle: null,
+            });
+            expect(result.outboundMessages).toEqual([{ content: json.message }]);
+            expect(result.internalMessages).toEqual(['re-throw']);
+        });
+
         test('supplies a schema that requires all five structured fields with their correct types', async () => {
             const h = createHarness();
             await h.operation.run(createContext());
