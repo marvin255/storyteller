@@ -63,9 +63,14 @@ const createHarness = (isCompleted = false) => {
             .mockResolvedValue([]),
     } satisfies LLMConversationMessageRepository;
     const entityManager = createTestEntityManager(LLMConversationMessageRepository, repository);
-    const createPrompt = jest
-        .fn<PromptFactory['createPrompt']>()
-        .mockResolvedValue({ text: 'Gather the requirements for a story.' });
+    const createPrompt = jest.fn<PromptFactory['createPrompt']>().mockImplementation((code) =>
+        Promise.resolve({
+            text:
+                code === 'default_instructions'
+                    ? 'Gather the requirements for a story.'
+                    : 'Rendered story requirements prompt.',
+        }),
+    );
     const generateText = jest.fn<LLMClient['generateText']>();
     const client: LLMClient = {
         generateText,
@@ -99,7 +104,7 @@ const createHarness = (isCompleted = false) => {
 
 describe('GatherStoryDescriptionOperation', () => {
     describe('run', () => {
-        test.each(['in-progress', 'closed'] as const)(
+        test.each(['description-gathered', 'in-progress', 'closed'] as const)(
             'skips stories with status %s without loading a chat',
             async (status) => {
                 const h = createHarness();
@@ -115,23 +120,6 @@ describe('GatherStoryDescriptionOperation', () => {
                 expect(h.jsonGeneration).not.toHaveBeenCalled();
             },
         );
-
-        test('waits for accepted input without processing delayed messages', async () => {
-            const h = createHarness();
-            const context = createContext();
-
-            await expect(
-                h.operation.run({
-                    ...context,
-                    messages: [],
-                    messagesBehindBarrier: context.messages,
-                }),
-            ).resolves.toEqual({ stopProcessing: true });
-
-            expect(h.entityManager.getRepositoryRequests()).toEqual([]);
-            expect(h.llmChatProvider).not.toHaveBeenCalled();
-            expect(h.jsonGeneration).not.toHaveBeenCalled();
-        });
 
         test.each([false, true])(
             'uses structured readiness (%p), sends only the user reply, and returns new text history for persistence',
@@ -165,13 +153,24 @@ describe('GatherStoryDescriptionOperation', () => {
                 });
                 const userMessage = {
                     role: 'user',
-                    text: 'A horror story at sea.\n\nTell it in first person, like a pirate.',
+                    text: 'Rendered story requirements prompt.',
                 };
 
                 const result = await h.operation.run(input);
 
                 expect(result).toEqual({
-                    stopProcessing: !isCompleted,
+                    stopProcessing: true,
+                    ...(isCompleted
+                        ? {
+                              storyChanges: {
+                                  status: 'description-gathered',
+                                  description: h.json.description,
+                                  genre: h.json.genre,
+                                  narrativeStyle: h.json.narrativeStyle,
+                              },
+                              internalMessages: ['re-throw'],
+                          }
+                        : {}),
                     outboundMessages: [{ content: h.json.message }],
                     llmConversationMessages: [userMessage, h.message].map((message) => ({
                         ...message,
@@ -179,9 +178,17 @@ describe('GatherStoryDescriptionOperation', () => {
                         createdAt: expect.any(Date),
                     })),
                 });
-                expect(h.createPrompt).toHaveBeenCalledWith(
+                expect(h.createPrompt).toHaveBeenCalledTimes(2);
+                expect(h.createPrompt).toHaveBeenNthCalledWith(
+                    1,
                     'default_instructions',
                     {},
+                    context.locale,
+                );
+                expect(h.createPrompt).toHaveBeenNthCalledWith(
+                    2,
+                    'gather_story_conversation',
+                    { messages },
                     context.locale,
                 );
                 expect(h.llmChatProvider).toHaveBeenCalledTimes(1);
@@ -206,6 +213,59 @@ describe('GatherStoryDescriptionOperation', () => {
             },
         );
 
+        test.each(['description', 'genre', 'narrativeStyle'] as const)(
+            'stores an empty %s as null when gathering is completed',
+            async (field) => {
+                const h = createHarness(true);
+                const json = { ...h.json, [field]: '' };
+                h.jsonGeneration.mockResolvedValue({
+                    json,
+                    message: { role: 'assistant', text: JSON.stringify(json) },
+                });
+
+                const result = await h.operation.run(createContext());
+
+                expect(result.storyChanges).toEqual({
+                    status: 'description-gathered',
+                    description: h.json.description,
+                    genre: h.json.genre,
+                    narrativeStyle: h.json.narrativeStyle,
+                    [field]: null,
+                });
+                expect(result.stopProcessing).toBe(true);
+                expect(result.internalMessages).toEqual(['re-throw']);
+            },
+        );
+
+        test('omits an empty confirmation while saving completed requirements and history', async () => {
+            const h = createHarness(true);
+            const json = { ...h.json, message: '' };
+            const message = { role: 'assistant', text: JSON.stringify(json) } as const;
+            h.jsonGeneration.mockResolvedValue({ json, message });
+
+            const result = await h.operation.run(createContext());
+
+            expect(result).toEqual({
+                stopProcessing: true,
+                storyChanges: {
+                    status: 'description-gathered',
+                    description: json.description,
+                    genre: json.genre,
+                    narrativeStyle: json.narrativeStyle,
+                },
+                outboundMessages: [],
+                internalMessages: ['re-throw'],
+                llmConversationMessages: [
+                    { role: 'user', text: 'Rendered story requirements prompt.' },
+                    message,
+                ].map((message) => ({
+                    ...message,
+                    conversationType: 'GatherStoryDescriptionOperation',
+                    createdAt: expect.any(Date),
+                })),
+            });
+        });
+
         test('supplies a schema that requires all five structured fields with their correct types', async () => {
             const h = createHarness();
             await h.operation.run(createContext());
@@ -216,6 +276,7 @@ describe('GatherStoryDescriptionOperation', () => {
                 true,
             );
             expect(schema?.safeParse({ ...h.json, isCompleted: 'true' }).success).toBe(false);
+            expect(schema?.safeParse({ ...h.json, isCompleted: undefined }).success).toBe(false);
             expect(schema?.safeParse({ ...h.json, genre: 'sci-fi' }).success).toBe(true);
             expect(schema?.safeParse({ ...h.json, genre: 'science fiction' }).success).toBe(false);
             for (const field of ['description', 'genre', 'narrativeStyle', 'message'] as const) {
@@ -228,6 +289,18 @@ describe('GatherStoryDescriptionOperation', () => {
             const h = createHarness();
             const context = { ...createContext(), locale: undefined };
             const first = await h.operation.run(context);
+            expect(h.createPrompt).toHaveBeenNthCalledWith(
+                1,
+                'default_instructions',
+                {},
+                undefined,
+            );
+            expect(h.createPrompt).toHaveBeenNthCalledWith(
+                2,
+                'gather_story_initial',
+                { messages: context.messages },
+                undefined,
+            );
             const storedHistory = (first.llmConversationMessages ?? []).map((message, index) => ({
                 ...message,
                 id: index + 1,
@@ -240,15 +313,34 @@ describe('GatherStoryDescriptionOperation', () => {
                 message: { role: 'assistant', text: JSON.stringify(json) },
             });
 
+            const messages = [createMessage('The captain should be the main character.', 2)];
             const result = await h.operation.run({
                 ...context,
-                messages: [createMessage('The captain should be the main character.', 2)],
+                messages,
             });
 
-            expect(result.stopProcessing).toBe(false);
+            expect(result.stopProcessing).toBe(true);
+            expect(result.storyChanges).toEqual({
+                status: 'description-gathered',
+                description: json.description,
+                genre: json.genre,
+                narrativeStyle: json.narrativeStyle,
+            });
+            expect(result.internalMessages).toEqual(['re-throw']);
             expect(result.outboundMessages).toEqual([{ content: json.message }]);
             expect(result.llmConversationMessages).toHaveLength(2);
-            expect(h.createPrompt).toHaveBeenLastCalledWith('default_instructions', {}, undefined);
+            expect(h.createPrompt).toHaveBeenCalledTimes(4);
+            expect(h.createPrompt).toHaveBeenNthCalledWith(
+                3,
+                'default_instructions',
+                {},
+                undefined,
+            );
+            expect(h.createPrompt).toHaveBeenLastCalledWith(
+                'gather_story_conversation',
+                { messages },
+                undefined,
+            );
             expect(h.llmChatProvider).toHaveBeenCalledTimes(2);
             expect(h.repository.getMessagesByStoryAndType).toHaveBeenCalledTimes(2);
             expect(h.jsonGeneration).toHaveBeenLastCalledWith({
@@ -256,20 +348,24 @@ describe('GatherStoryDescriptionOperation', () => {
                 schema: h.llmChatProvider.mock.calls[1]?.[0].schema,
                 messages: [
                     ...storedHistory,
-                    { role: 'user', text: 'The captain should be the main character.' },
+                    { role: 'user', text: 'Rendered story requirements prompt.' },
                 ],
             });
         });
 
-        test.each(['history', 'prompt', 'generation'] as const)(
+        test.each(['history', 'instructions', 'prompt', 'generation'] as const)(
             'propagates %s failures so the pipeline can avoid committing a partial turn',
             async (stage) => {
                 const h = createHarness();
                 const error = new Error(`${stage} failed`);
                 if (stage === 'history') {
                     h.repository.getMessagesByStoryAndType.mockRejectedValue(error);
-                } else if (stage === 'prompt') {
+                } else if (stage === 'instructions') {
                     h.createPrompt.mockRejectedValue(error);
+                } else if (stage === 'prompt') {
+                    h.createPrompt
+                        .mockResolvedValueOnce({ text: 'Gather the requirements for a story.' })
+                        .mockRejectedValueOnce(error);
                 } else {
                     h.jsonGeneration.mockRejectedValue(error);
                 }

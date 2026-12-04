@@ -19,8 +19,8 @@ import type { PipelineOperationContext } from '../PipelineOperationContext.js';
 import type { PipelineOperationResult } from '../PipelineOperationResult.js';
 
 const CONVERSATION_TYPE = 'GatherStoryDescriptionOperation';
-const PROMPT_INITIAL = 'GatherStory_Initial';
-const PROMPT_CONVERSATION = 'GatherStory_Conversation';
+const PROMPT_INITIAL = 'gather_story_initial';
+const PROMPT_CONVERSATION = 'gather_story_conversation';
 
 const storyDescriptionSchema = z.object({
     isCompleted: z
@@ -108,7 +108,7 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         return this.createOperationResultContinue(chat, response);
     }
 
-    private async createOperationResultCompleted(
+    private async createOperationResultContinue(
         chat: LLMChatJson<StoryDescription>,
         response: LLMChatReplyJson<StoryDescription>,
     ): Promise<PipelineOperationResult> {
@@ -122,7 +122,7 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         };
     }
 
-    private async createOperationResultContinue(
+    private async createOperationResultCompleted(
         chat: LLMChatJson<StoryDescription>,
         response: LLMChatReplyJson<StoryDescription>,
     ): Promise<PipelineOperationResult> {
