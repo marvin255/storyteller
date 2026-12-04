@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
+import type { LLMConversationMessage } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import { LLMConversationMessageRepository } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
-import type { LLMChatConfigJson, LLMChatJson } from '../../../Contracts/LLM/LLMChatJson.js';
+import type {
+    LLMChatConfigJson,
+    LLMChatJson,
+    LLMChatReplyJson,
+} from '../../../Contracts/LLM/LLMChatJson.js';
 import type { LLMClient } from '../../../Contracts/LLM/LLMClient.js';
+import type { LLMMessage } from '../../../Contracts/LLM/LLMMessage.js';
 import type { EntityManager } from '../../../Contracts/Persistence/EntityManager.js';
 import type { Prompt } from '../../../Contracts/Prompt/Prompt.js';
 import { PromptCodes } from '../../../Contracts/Prompt/PromptCodes.js';
@@ -13,6 +19,8 @@ import type { PipelineOperationContext } from '../PipelineOperationContext.js';
 import type { PipelineOperationResult } from '../PipelineOperationResult.js';
 
 const CONVERSATION_TYPE = 'GatherStoryDescriptionOperation';
+const PROMPT_INITIAL = 'GatherStory_Initial';
+const PROMPT_CONVERSATION = 'GatherStory_Conversation';
 
 const storyDescriptionSchema = z.object({
     isCompleted: z
@@ -57,24 +65,18 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         if (context.story.status !== 'new') {
             return { stopProcessing: false };
         }
-
         const chat = await this.createLLMChatForStory(context);
+        const chatMessages = await chat.getAllMessages();
+        const prompt = await this.promptFactory.createPrompt(
+            chatMessages.length === 0 ? PROMPT_INITIAL : PROMPT_CONVERSATION,
+            { messages: context.messages },
+            context.locale,
+        );
         const response = await chat.newMessageJson({
             role: 'user',
-            text: context.messages.map(({ content }) => content).join('\n\n'),
+            text: prompt.text,
         });
-        const newMessages = await chat.getNewMessages();
-
-        return {
-            stopProcessing: !response.json.isCompleted,
-            outboundMessages: [{ content: response.json.message }],
-            llmConversationMessages: newMessages.map(({ role, text }) => ({
-                role,
-                text,
-                conversationType: CONVERSATION_TYPE,
-                createdAt: new Date(),
-            })),
-        };
+        return this.createOperationResult(chat, response);
     }
 
     private async createLLMChatForStory(
@@ -94,5 +96,57 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
 
     private async createInstructions(locale: Locale | undefined): Promise<Prompt> {
         return this.promptFactory.createPrompt(PromptCodes.defaultInstructions, {}, locale);
+    }
+
+    private async createOperationResult(
+        chat: LLMChatJson<StoryDescription>,
+        response: LLMChatReplyJson<StoryDescription>,
+    ): Promise<PipelineOperationResult> {
+        if (response.json.isCompleted) {
+            return this.createOperationResultCompleted(chat, response);
+        }
+        return this.createOperationResultContinue(chat, response);
+    }
+
+    private async createOperationResultCompleted(
+        chat: LLMChatJson<StoryDescription>,
+        response: LLMChatReplyJson<StoryDescription>,
+    ): Promise<PipelineOperationResult> {
+        const newMessages = await chat.getNewMessages();
+        return {
+            stopProcessing: true,
+            outboundMessages: [{ content: response.json.message }],
+            llmConversationMessages: newMessages.map((message) =>
+                this.createConversationMessage(message),
+            ),
+        };
+    }
+
+    private async createOperationResultContinue(
+        chat: LLMChatJson<StoryDescription>,
+        response: LLMChatReplyJson<StoryDescription>,
+    ): Promise<PipelineOperationResult> {
+        const newMessages = await chat.getNewMessages();
+        const outboundMessages = response.json.message ? [{ content: response.json.message }] : [];
+        return {
+            stopProcessing: true,
+            storyChanges: {
+                status: 'description-gathered',
+            },
+            outboundMessages: outboundMessages,
+            llmConversationMessages: newMessages.map((message) =>
+                this.createConversationMessage(message),
+            ),
+        };
+    }
+
+    private createConversationMessage(
+        message: LLMMessage,
+    ): Omit<LLMConversationMessage, 'id' | 'storyId'> {
+        return {
+            ...message,
+            conversationType: CONVERSATION_TYPE,
+            createdAt: new Date(),
+        };
     }
 }

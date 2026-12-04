@@ -1,1 +1,1 @@
-export type StoryStatus = 'new' | 'in-progress' | 'closed';
+export type StoryStatus = 'new' | 'description-gathered' | 'in-progress' | 'closed';
