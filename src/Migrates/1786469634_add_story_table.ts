@@ -10,6 +10,9 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .addColumn('id', 'integer', (col) => col.generatedByDefaultAsIdentity().primaryKey())
         .addColumn('contextId', 'varchar(50)', (col) => col.notNull())
         .addColumn('status', 'varchar(50)', (col) => col.notNull())
+        .addColumn('description', 'text')
+        .addColumn('genre', 'varchar(255)')
+        .addColumn('narrativeStyle', 'text')
         .addColumn('storyBarrierAt', 'timestamptz')
         .execute();
 

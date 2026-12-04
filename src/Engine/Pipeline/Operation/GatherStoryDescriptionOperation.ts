@@ -126,17 +126,22 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         chat: LLMChatJson<StoryDescription>,
         response: LLMChatReplyJson<StoryDescription>,
     ): Promise<PipelineOperationResult> {
+        const { message, description, genre, narrativeStyle } = response.json;
         const newMessages = await chat.getNewMessages();
-        const outboundMessages = response.json.message ? [{ content: response.json.message }] : [];
+        const outboundMessages = message ? [{ content: message }] : [];
         return {
             stopProcessing: true,
             storyChanges: {
                 status: 'description-gathered',
+                description: description.length === 0 ? null : description,
+                genre: genre.length === 0 ? null : genre,
+                narrativeStyle: narrativeStyle.length === 0 ? null : narrativeStyle,
             },
             outboundMessages: outboundMessages,
             llmConversationMessages: newMessages.map((message) =>
                 this.createConversationMessage(message),
             ),
+            internalMessages: ['re-throw'],
         };
     }
 

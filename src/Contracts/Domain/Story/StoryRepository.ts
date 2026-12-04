@@ -7,8 +7,13 @@ export interface StoryRepository {
     /** Finds or creates an active story per context, safely across concurrent calls. */
     findOrCreateActiveStoryForContextId(contextId: Id): Promise<Story>;
 
-    /** Updates status and current chapter by ID, advancing the message barrier when either changes; throws if the story does not exist. */
-    update(story: Pick<Story, 'id' | 'status' | 'currentChapterId'>): Promise<void>;
+    /** Updates story details, status, and current chapter by ID, advancing the message barrier when status or current chapter changes; throws if the story does not exist. */
+    update(
+        story: Pick<
+            Story,
+            'id' | 'status' | 'currentChapterId' | 'description' | 'genre' | 'narrativeStyle'
+        >,
+    ): Promise<void>;
 }
 
 /** Token for retrieving this repository from the entity manager. */

@@ -8,6 +8,9 @@ export interface StoryTable {
     id: Generated<number>;
     contextId: string;
     status: StoryStatus;
+    description: string | null;
+    genre: string | null;
+    narrativeStyle: string | null;
     currentChapterId: number | null;
     storyBarrierAt: Date | null;
 }

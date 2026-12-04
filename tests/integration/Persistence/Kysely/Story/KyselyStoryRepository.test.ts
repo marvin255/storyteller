@@ -53,6 +53,51 @@ describe('KyselyStoryRepository', () => {
 
     describe('update', () => {
         test.each([null, new Date('2026-01-01T00:00:00Z')])(
+            'sets, changes, and clears story details while preserving the stored barrier %p',
+            async (storyBarrierAt) => {
+                const repository = new KyselyStoryRepository(database());
+                const stored = await createInDb(STORY_TABLE, {
+                    contextId: contextIds.matching,
+                    status: 'new',
+                    storyBarrierAt,
+                });
+                const unrelated = await createInDb(STORY_TABLE, {
+                    contextId: contextIds.other,
+                    status: 'new',
+                });
+
+                for (const details of [
+                    {
+                        description: 'A traveler searches for a lost city.\nThe journey begins.',
+                        genre: 'Fantasy',
+                        narrativeStyle: 'Third person.\nA lyrical voice.',
+                    },
+                    {
+                        description: 'A detective investigates a disappearance.',
+                        genre: 'Mystery',
+                        narrativeStyle: 'First person, past tense.',
+                    },
+                    { description: '', genre: '', narrativeStyle: '' },
+                    { description: null, genre: null, narrativeStyle: null },
+                ]) {
+                    const updated = { ...stored, ...details };
+
+                    await repository.update(updated);
+
+                    await expect(selectFromDb(STORY_TABLE, { id: stored.id })).resolves.toEqual([
+                        updated,
+                    ]);
+                    await expect(
+                        repository.findOrCreateActiveStoryForContextId(contextIds.matching),
+                    ).resolves.toEqual(updated);
+                    await expect(selectFromDb(STORY_TABLE, { id: unrelated.id })).resolves.toEqual([
+                        unrelated,
+                    ]);
+                }
+            },
+        );
+
+        test.each([null, new Date('2026-01-01T00:00:00Z')])(
             'preserves the stored barrier %p when status and current chapter are unchanged',
             async (storyBarrierAt) => {
                 const repository = new KyselyStoryRepository(database());
@@ -268,6 +313,9 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                description: null,
+                genre: null,
+                narrativeStyle: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -284,6 +332,9 @@ describe('KyselyStoryRepository', () => {
                 const inserted = await createInDb(STORY_TABLE, {
                     contextId: contextIds.matching,
                     status,
+                    description: 'An expedition into an ancient forest.',
+                    genre: 'Adventure',
+                    narrativeStyle: 'Third person, present tense.',
                 });
                 const repository = new KyselyStoryRepository(db);
 
@@ -293,6 +344,9 @@ describe('KyselyStoryRepository', () => {
                     id: inserted.id,
                     contextId: contextIds.matching,
                     status,
+                    description: inserted.description,
+                    genre: inserted.genre,
+                    narrativeStyle: inserted.narrativeStyle,
                     currentChapterId: null,
                     storyBarrierAt: null,
                 });
@@ -316,6 +370,9 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                description: null,
+                genre: null,
+                narrativeStyle: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -339,6 +396,9 @@ describe('KyselyStoryRepository', () => {
                 id: expect.any(Number),
                 contextId: contextIds.matching,
                 status: 'new',
+                description: null,
+                genre: null,
+                narrativeStyle: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -370,6 +430,9 @@ describe('KyselyStoryRepository', () => {
                 id: inserted.id,
                 contextId: contextIds.matching,
                 status: 'in-progress',
+                description: null,
+                genre: null,
+                narrativeStyle: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });

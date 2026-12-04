@@ -11,6 +11,12 @@ export interface Story {
     contextId: Id;
     /** Current status of the story. */
     status: StoryStatus;
+    /** Description of the story. */
+    description: string | null;
+    /** Genre of the story. */
+    genre: string | null;
+    /** Narrative style used to tell the story. */
+    narrativeStyle: string | null;
     /** Current chapter ID, or null when no chapter is selected. */
     currentChapterId: number | null;
     /**

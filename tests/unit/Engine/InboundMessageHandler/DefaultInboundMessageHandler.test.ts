@@ -35,6 +35,9 @@ const createStory = (storyBarrierAt: Date | null): Story => ({
     id: 42,
     contextId: createId('context-one'),
     status: 'in-progress',
+    description: null,
+    genre: null,
+    narrativeStyle: null,
     currentChapterId: null,
     storyBarrierAt,
 });
