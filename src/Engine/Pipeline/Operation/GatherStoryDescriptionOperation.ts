@@ -4,8 +4,10 @@ import { LLMConversationMessageRepository } from '../../../Contracts/Domain/LLMC
 import type { LLMChatConfigJson, LLMChatJson } from '../../../Contracts/LLM/LLMChatJson.js';
 import type { LLMClient } from '../../../Contracts/LLM/LLMClient.js';
 import type { EntityManager } from '../../../Contracts/Persistence/EntityManager.js';
+import type { Prompt } from '../../../Contracts/Prompt/Prompt.js';
 import { PromptCodes } from '../../../Contracts/Prompt/PromptCodes.js';
 import type { PromptFactory } from '../../../Contracts/Prompt/PropmptFactory.js';
+import type { Locale } from '../../../Contracts/Shared/Locale.js';
 import type { PipelineOperation } from '../PipelineOperation.js';
 import type { PipelineOperationContext } from '../PipelineOperationContext.js';
 import type { PipelineOperationResult } from '../PipelineOperationResult.js';
@@ -75,24 +77,22 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         };
     }
 
-    /** Restores the story's conversation and configures the schema for each new JSON reply. */
     private async createLLMChatForStory(
         context: PipelineOperationContext,
     ): Promise<LLMChatJson<StoryDescription>> {
         const conversationRepo = await this.entityManager.getRepository(
             LLMConversationMessageRepository,
         );
-        const instructionsPrompt = await this.promptFactory.createPrompt(
-            PromptCodes.defaultInstructions,
-            {},
-            context.locale,
-        );
         return this.llmChatProvider({
             client: this.client,
             schema: storyDescriptionSchema,
-            instructions: instructionsPrompt.text,
+            instructions: (await this.createInstructions(context.locale)).text,
             messageProvider: () =>
                 conversationRepo.getMessagesByStoryAndType(context.story.id, CONVERSATION_TYPE),
         });
+    }
+
+    private async createInstructions(locale: Locale | undefined): Promise<Prompt> {
+        return this.promptFactory.createPrompt(PromptCodes.defaultInstructions, {}, locale);
     }
 }
