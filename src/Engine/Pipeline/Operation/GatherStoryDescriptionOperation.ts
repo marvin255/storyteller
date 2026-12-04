@@ -55,9 +55,6 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
         if (context.story.status !== 'new') {
             return { stopProcessing: false };
         }
-        if (context.messages.length === 0) {
-            return { stopProcessing: true };
-        }
 
         const chat = await this.createLLMChatForStory(context);
         const response = await chat.newMessageJson({

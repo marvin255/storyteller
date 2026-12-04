@@ -6,6 +6,6 @@
         "password": "storyteller_password",
         "database": "storyteller_db"
     },
-    "defaultLocale": "en_US",
+    "defaultLocale": "en",
     "promptDirectory": "./prompts"
 }
