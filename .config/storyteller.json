@@ -6,6 +6,11 @@
         "password": "storyteller_password",
         "database": "storyteller_db"
     },
+    "llm": {
+        "provider": "openai",
+        "model": "gpt-6.2-sol",
+        "apiKey": "dummy-key"
+    },
     "defaultLocale": "en",
     "promptDirectory": "./prompts"
 }
