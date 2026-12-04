@@ -1,8 +1,11 @@
-import type { IOMessage } from './IOMessage.js';
+import type { Id } from '../Shared/Id.js';
 
-/**
- * Message from the narrative engine to user/UI.
- */
-export type IOMessageOutbound = IOMessage & {
-    type: 'outbound';
-};
+/** A message sent by the engine. */
+export interface IOMessageOutbound {
+    /** Message ID unique within the engine. */
+    messageLocalId: Id;
+    /** External context ID shared by related messages. */
+    contextId: Id;
+    /** Message text. */
+    content: string;
+}

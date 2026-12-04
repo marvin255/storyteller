@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import type { Liquid as LiquidEngine } from 'liquidjs';
 
 import type { ApplicationConfig } from '../../../src/Contracts/Config/ApplicationConfig.js';
 import type { PromptFactory } from '../../../src/Contracts/Prompt/PropmptFactory.js';
 import { createLocale, type Locale } from '../../../src/Contracts/Shared/Locale.js';
+import { formatUserMessage } from '../../../src/Prompt/formatUserMessage.js';
+import { formatUserMessages } from '../../../src/Prompt/formatUserMessages.js';
 import type { PromptFactoryAdapter } from '../../../src/Prompt/PromptFactoryAdapter.js';
 
-const liquid = { name: 'liquid' };
+const liquid = { name: 'liquid', registerFilter: jest.fn<LiquidEngine['registerFilter']>() };
 const adapter = {
     doesTemplateExist: jest.fn<PromptFactoryAdapter['doesTemplateExist']>(),
     render: jest.fn<PromptFactoryAdapter['render']>(),
@@ -48,6 +51,8 @@ describe('createPromptFactory', () => {
             extname: '.liquid',
             cache: true,
         });
+        expect(liquid.registerFilter).toHaveBeenCalledWith('user_message', formatUserMessage);
+        expect(liquid.registerFilter).toHaveBeenCalledWith('user_messages', formatUserMessages);
         expect(PromptFactoryAdapterLiquidJS).toHaveBeenCalledWith(liquid, config.promptDirectory);
         expect(PromptFactoryImpl).toHaveBeenCalledWith(adapter, createLocale('en-US'));
     });

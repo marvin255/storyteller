@@ -1,3 +1,4 @@
+import type { Id } from '../Shared/Id.js';
 import type { IOMessageOutbound } from './IOMessageOutbound.js';
 
 /**
@@ -5,6 +6,6 @@ import type { IOMessageOutbound } from './IOMessageOutbound.js';
  * Implementations route to different UI channels (console, web, chat bot).
  */
 export interface IOChannelSender {
-    /** Send narrative responses to the user via the UI channel */
-    send(message: IOMessageOutbound | IOMessageOutbound[]): Promise<void>;
+    /** Sends one outbound message and returns its external messageContextId. */
+    send(message: IOMessageOutbound): Promise<Id>;
 }

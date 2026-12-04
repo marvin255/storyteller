@@ -1,19 +1,21 @@
 import type { Generated, Insertable, Selectable, Updateable } from 'kysely';
 
-import type { LoggedIOMessageType } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageType.js';
+import type { LoggedIOMessage } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 
 export const LOGGED_IO_MESSAGE_TABLE = 'io_message';
 
 export interface LoggedIOMessageTable {
     id: Generated<number>;
-    messageId: string;
-    externalId: string;
-    userId: string;
+    messageContextId: string | null;
+    contextId: string;
+    userId: string | null;
     content: string;
+    locale: string | null;
     createdAt: Date;
     storyId: number | null;
-    isHandled: boolean;
-    type: LoggedIOMessageType;
+    status: LoggedIOMessage['status'];
+    statusReason: string | null;
+    type: LoggedIOMessage['type'];
 }
 
 export type KyselyLoggedIOMessage = Selectable<LoggedIOMessageTable>;

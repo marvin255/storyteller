@@ -2,11 +2,10 @@ import type { Expression, Kysely, SqlBool } from 'kysely';
 
 import type { LoggedIOMessage } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessage.js';
 import type { LoggedIOMessageRepository } from '../../../Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
-import type { Story } from '../../../Contracts/Domain/Story/Story.js';
-import type { IOMessage } from '../../../Contracts/IOChannel/IOMessage.js';
 import type { IOMessageInbound } from '../../../Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../Contracts/Shared/Id.js';
+import { createLocale } from '../../../Contracts/Shared/Locale.js';
 import type { KyselyDatabase } from '../KyselyDatabase.js';
 import {
     type KyselyLoggedIOMessage,
@@ -14,33 +13,35 @@ import {
     type NewKyselyLoggedIOMessage,
 } from './KyselyLoggedIOMessage.js';
 
-/** Converts a stored row while preserving the original message ID. */
+/** Converts a database row to a message log. */
 const convertKyselyToDomain = (message: KyselyLoggedIOMessage): LoggedIOMessage => ({
     id: message.id,
-    messageId: createId(message.messageId),
-    externalId: createId(message.externalId),
-    userId: createId(message.userId),
+    messageContextId: message.messageContextId === null ? null : createId(message.messageContextId),
+    contextId: createId(message.contextId),
+    userId: message.userId === null ? null : createId(message.userId),
     content: message.content,
+    locale: message.locale === null ? null : createLocale(message.locale),
     createdAt: message.createdAt,
     storyId: message.storyId,
-    isHandled: message.isHandled,
+    status: message.status,
+    statusReason: message.statusReason,
     type: message.type,
 });
 
-/** A Kysely-based implementation of the LoggedIOMessageRepository interface. */
+/** Stores and updates message logs using Kysely. */
 export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
-    async persistIOMessages(
-        messages: IOMessageInbound[] | IOMessageOutbound[],
-        story?: Story | number,
+    async persistInbound(
+        messages: IOMessageInbound | IOMessageInbound[],
     ): Promise<LoggedIOMessage[]> {
-        if (messages.length === 0) {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
             return Promise.resolve([]);
         }
 
         const deduplicatedMessagesKeys = new Set();
-        const deduplicatedMessages = messages.filter((message) => {
+        const deduplicatedMessages = messageList.filter((message) => {
             const key = this.createMessageKey(message);
             if (deduplicatedMessagesKeys.has(key)) {
                 return false;
@@ -49,28 +50,22 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             return true;
         });
 
-        let storyId: number | null;
-        if (story) {
-            storyId = typeof story === 'number' ? story : story.id;
-        } else {
-            storyId = null;
-        }
-
         const newMessages: NewKyselyLoggedIOMessage[] = deduplicatedMessages.map((message) => ({
-            messageId: message.messageId,
-            externalId: message.externalId,
+            messageContextId: message.messageContextId,
+            contextId: message.contextId,
             userId: message.userId,
             content: message.content,
+            locale: message.locale,
             createdAt: message.createdAt,
-            storyId: storyId,
+            storyId: null,
             type: message.type,
-            isHandled: false,
+            status: 'pending',
         }));
 
         await this.db
             .insertInto(LOGGED_IO_MESSAGE_TABLE)
             .values(newMessages)
-            .onConflict((oc) => oc.columns(['externalId', 'messageId']).doNothing())
+            .onConflict((oc) => oc.columns(['contextId', 'messageContextId']).doNothing())
             .execute();
 
         const rows = await this.db
@@ -78,11 +73,11 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
             .selectAll()
             .where((eb) => {
                 const ors: Expression<SqlBool>[] = [];
-                deduplicatedMessages.forEach(({ externalId, messageId }) => {
+                deduplicatedMessages.forEach(({ contextId, messageContextId }) => {
                     ors.push(
                         eb.and([
-                            eb('externalId', '=', externalId),
-                            eb('messageId', '=', messageId),
+                            eb('contextId', '=', contextId),
+                            eb('messageContextId', '=', messageContextId),
                         ]),
                     );
                 });
@@ -94,21 +89,97 @@ export class KyselyLoggedIOMessageRepository implements LoggedIOMessageRepositor
         return rows.map(convertKyselyToDomain);
     }
 
-    async markAllHandled(ids: number[] | LoggedIOMessage[], story: Story | number): Promise<void> {
-        if (ids.length === 0) {
+    async markInvalid(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId' | 'statusReason'>> = {},
+    ): Promise<void> {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
             return;
         }
 
-        const logIds = ids.map((item) => (typeof item === 'number' ? item : item.id));
-        const storyId = typeof story === 'number' ? story : story.id;
         await this.db
             .updateTable(LOGGED_IO_MESSAGE_TABLE)
-            .set({ isHandled: true, storyId })
+            .set({ ...updates, status: 'invalid' })
+            .where(
+                'id',
+                'in',
+                messageList.map((message) => message.id),
+            )
+            .execute();
+    }
+
+    async persistOutbound(
+        messages:
+            | Omit<IOMessageOutbound, 'messageLocalId'>
+            | Omit<IOMessageOutbound, 'messageLocalId'>[],
+        updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>> = {},
+    ): Promise<LoggedIOMessage[]> {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
+            return [];
+        }
+
+        const createdAt = new Date();
+        const newMessages: NewKyselyLoggedIOMessage[] = messageList.map(
+            ({ contextId, content }) => ({
+                contextId,
+                content,
+                locale: null,
+                createdAt,
+                messageContextId: null,
+                userId: null,
+                storyId: null,
+                type: 'outbound',
+                status: 'pending',
+                ...updates,
+            }),
+        );
+
+        const rows = await this.db
+            .insertInto(LOGGED_IO_MESSAGE_TABLE)
+            .values(newMessages)
+            .returningAll()
+            .execute();
+
+        return rows.map(convertKyselyToDomain);
+    }
+
+    async markAllSuccess(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        updates: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>> = {},
+    ): Promise<void> {
+        const messageList = Array.isArray(messages) ? messages : [messages];
+        if (messageList.length === 0) {
+            return;
+        }
+
+        const logIds = messageList.map((message) => message.id);
+        await this.db
+            .updateTable(LOGGED_IO_MESSAGE_TABLE)
+            .set({
+                ...updates,
+                status: 'success',
+            })
             .where('id', 'in', logIds)
             .execute();
     }
 
-    private createMessageKey({ externalId, messageId }: IOMessage | KyselyLoggedIOMessage): string {
-        return JSON.stringify([externalId, messageId]);
+    async markSuccess(
+        message: LoggedIOMessage,
+        updates: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>> = {},
+    ): Promise<void> {
+        await this.db
+            .updateTable(LOGGED_IO_MESSAGE_TABLE)
+            .set({
+                ...updates,
+                status: 'success',
+            })
+            .where('id', '=', message.id)
+            .execute();
+    }
+
+    private createMessageKey({ contextId, messageContextId }: IOMessageInbound): string {
+        return JSON.stringify([contextId, messageContextId]);
     }
 }

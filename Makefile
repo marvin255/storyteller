@@ -3,6 +3,7 @@
 user_id := $(shell id -u)
 docker_compose_bin := docker compose
 node_container_bin := $(docker_compose_bin) exec -u "$(user_id)" "app"
+db_container_bin := $(docker_compose_bin) exec -u postgres "db"
 npm_bin := $(node_container_bin) npm run
 
 .DEFAULT_GOAL := build
@@ -27,6 +28,9 @@ docker-logs: ## Stop containers
 shell: ## Runs shell in container
 	$(node_container_bin) /bin/bash
 
+db-shell: ## Opens the PostgreSQL console
+	$(db_container_bin) /bin/sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
 install: ## Install all data
 	$(node_container_bin) npm install
 
@@ -47,6 +51,9 @@ start: ## Start application
 
 migrate: ## Run all pending database migrations
 	$(npm_bin) migrate
+
+migrate-refresh: ## Roll back all database migrations and run them again
+	$(npm_bin) migrate -- -refresh
 
 watch: install ## Start application in watch mode
 	$(npm_bin) watch

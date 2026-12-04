@@ -6,8 +6,13 @@ export const STORY_TABLE = 'story';
 
 export interface StoryTable {
     id: Generated<number>;
-    externalId: string;
+    contextId: string;
     status: StoryStatus;
+    description: string | null;
+    genre: string | null;
+    narrativeStyle: string | null;
+    currentChapterId: number | null;
+    storyBarrierAt: Date | null;
 }
 
 export type KyselyStory = Selectable<StoryTable>;

@@ -5,7 +5,7 @@ import type { LanguageModel } from 'ai';
 
 import type { ApplicationConfig } from '../Contracts/Config/ApplicationConfig.js';
 import type { LLMClient } from '../Contracts/LLM/LLMClient.js';
-import { AISDKLLMClient } from './AISDKLLMClient.js';
+import { LLMClientAISDK } from './LLMClientAISDK.js';
 
 /**
  * Creates a LanguageModel instance based on the specified provider, model, and optional API key.
@@ -40,7 +40,7 @@ export const createLLMClient = async (config: ApplicationConfig): Promise<LLMCli
 
     const { provider, model, apiKey } = config.llm;
     const modelInstance = createModel(provider, model, apiKey);
-    const llmClient: LLMClient = new AISDKLLMClient(modelInstance);
+    const llmClient: LLMClient = new LLMClientAISDK(modelInstance);
 
     return Promise.resolve(llmClient);
 };

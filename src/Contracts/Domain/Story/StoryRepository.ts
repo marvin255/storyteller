@@ -2,19 +2,20 @@ import { repositoryToken } from '../../Persistence/RepositoryToken.js';
 import type { Id } from '../../Shared/Id.js';
 import type { Story } from './Story.js';
 
-/**
- * Provides access to persisted conversation stories.
- */
+/** Stores conversation stories. */
 export interface StoryRepository {
-    /** Find an active story or create one, coordinating concurrent calls for the same external ID. */
-    findOrCreateActiveStoryForExternalId(externalId: Id): Promise<Story>;
+    /** Finds or creates an active story per context, safely across concurrent calls. */
+    findOrCreateActiveStoryForContextId(contextId: Id): Promise<Story>;
 
-    /** Update an existing story by ID. A missing story is left unchanged. */
-    save(story: Story): Promise<void>;
+    /** Updates story details, status, and current chapter by ID, advancing the message barrier when status or current chapter changes; throws if the story does not exist. */
+    update(
+        story: Pick<
+            Story,
+            'id' | 'status' | 'currentChapterId' | 'description' | 'genre' | 'narrativeStyle'
+        >,
+    ): Promise<void>;
 }
 
-/**
- * A unique token used to identify the StoryRepository in the EntityManager.
- */
+/** Token for retrieving this repository from the entity manager. */
 // eslint-disable-next-line no-redeclare
 export const StoryRepository = repositoryToken<StoryRepository>('StoryRepository');

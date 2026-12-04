@@ -8,14 +8,18 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
     await db.schema
         .createTable(STORY_TABLE)
         .addColumn('id', 'integer', (col) => col.generatedByDefaultAsIdentity().primaryKey())
-        .addColumn('externalId', 'varchar(50)', (col) => col.notNull())
+        .addColumn('contextId', 'varchar(50)', (col) => col.notNull())
         .addColumn('status', 'varchar(50)', (col) => col.notNull())
+        .addColumn('description', 'text')
+        .addColumn('genre', 'varchar(255)')
+        .addColumn('narrativeStyle', 'text')
+        .addColumn('storyBarrierAt', 'timestamptz')
         .execute();
 
     await db.schema
-        .createIndex(`${STORY_TABLE}_external_id_index`)
+        .createIndex(`${STORY_TABLE}_context_id_index`)
         .on(STORY_TABLE)
-        .column('externalId')
+        .column('contextId')
         .execute();
 
     await db.schema
@@ -26,7 +30,7 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
 }
 
 export async function down(db: Kysely<KyselyDatabase>): Promise<void> {
-    await db.schema.dropIndex(`${STORY_TABLE}_external_id_index`).execute();
-    await db.schema.dropIndex(`${STORY_TABLE}_status_index`).execute();
-    await db.schema.dropTable(STORY_TABLE).execute();
+    await db.schema.dropIndex(`${STORY_TABLE}_context_id_index`).ifExists().execute();
+    await db.schema.dropIndex(`${STORY_TABLE}_status_index`).ifExists().execute();
+    await db.schema.dropTable(STORY_TABLE).ifExists().execute();
 }

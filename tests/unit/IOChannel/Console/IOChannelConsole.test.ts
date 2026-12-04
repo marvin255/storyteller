@@ -5,7 +5,9 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { Engine } from '../../../../src/Contracts/Engine/Engine.js';
 import type { IOMessageInbound } from '../../../../src/Contracts/IOChannel/IOMessageInbound.js';
+import type { IOMessageOutbound } from '../../../../src/Contracts/IOChannel/IOMessageOutbound.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import { IOChannelConsole } from '../../../../src/IOChannel/Console/IOChannelConsole.js';
 
 type LineHandler = (line: string) => void;
@@ -32,7 +34,7 @@ const createReadlineMock = (): ReadlineMock => ({
 describe('IOChannelConsole', () => {
     const channelId = createId('channel');
     const userId = createId('initial-user');
-    const externalId = createId('initial-session');
+    const contextId = createId('initial-session');
 
     afterEach(() => {
         jest.restoreAllMocks();
@@ -47,7 +49,7 @@ describe('IOChannelConsole', () => {
             .spyOn(readline, 'createInterface')
             .mockReturnValue(readlineInstance as unknown as readline.Interface);
 
-        const consoleChannel = new IOChannelConsole(input, output, channelId, userId, externalId);
+        const consoleChannel = new IOChannelConsole(input, output, channelId, userId, contextId);
 
         consoleChannel.attachEngine(engine);
 
@@ -68,12 +70,9 @@ describe('IOChannelConsole', () => {
 
         consoleChannel.attachEngine(engine);
         await consoleChannel.send({
-            type: 'outbound',
-            messageId: createId('message'),
-            externalId: createId('reply-session'),
-            userId,
+            messageLocalId: createId('message'),
+            contextId: createId('reply-session'),
             content: 'Default channel response.',
-            createdAt: new Date('2026-01-01T00:00:00Z'),
         });
 
         expect(createInterface).toHaveBeenCalledWith({
@@ -94,17 +93,44 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledTimes(1);
         const message = getHandledMessage(engine);
-        expect(message.messageId).toMatch(
+        expect(message.messageContextId).toMatch(
             /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
         );
         expect(message).toEqual({
             type: 'inbound',
-            messageId: message.messageId,
-            externalId,
+            messageContextId: message.messageContextId,
+            contextId,
             userId,
             content: 'create a quiet forest scene',
+            locale: createLocale('en'),
             createdAt: expect.any(Date),
         });
+    });
+
+    test('forwards the configured locale to the engine', () => {
+        const engine = createEngine();
+        const readlineInstance = createReadlineMock();
+        jest.spyOn(readline, 'createInterface').mockReturnValue(
+            readlineInstance as unknown as readline.Interface,
+        );
+        const locale = createLocale('cs-CZ');
+        const channel = new IOChannelConsole(
+            new PassThrough(),
+            createOutput(),
+            channelId,
+            userId,
+            contextId,
+            locale,
+        );
+        channel.attachEngine(engine);
+        const [, lineHandler] = readlineInstance.on.mock.calls[0] ?? [];
+        if (lineHandler === undefined) {
+            throw new Error('Expected a line handler');
+        }
+
+        lineHandler('Ahoj');
+
+        expect(getHandledMessage(engine).locale).toBe(locale);
     });
 
     test('treats invalid slash commands as regular input', () => {
@@ -114,7 +140,7 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId,
                 content: '/user-id user with spaces',
             }),
@@ -128,7 +154,7 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId,
                 content: 'say /user-id next-user',
             }),
@@ -142,7 +168,7 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId,
                 content: 'say /session-id next-session',
             }),
@@ -156,7 +182,7 @@ describe('IOChannelConsole', () => {
 
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId,
                 content: '/session-id next-session extra',
             }),
@@ -172,7 +198,7 @@ describe('IOChannelConsole', () => {
         expect(engine.handle).toHaveBeenCalledTimes(1);
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId: createId('next_user-123'),
                 content: 'hello',
             }),
@@ -188,7 +214,7 @@ describe('IOChannelConsole', () => {
         expect(engine.handle).toHaveBeenCalledTimes(1);
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId,
+                contextId,
                 userId: createId('next_user-123'),
                 content: 'hello',
             }),
@@ -204,7 +230,7 @@ describe('IOChannelConsole', () => {
         expect(engine.handle).toHaveBeenCalledTimes(1);
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId: createId('next_session-123'),
+                contextId: createId('next_session-123'),
                 userId,
                 content: 'hello',
             }),
@@ -220,7 +246,7 @@ describe('IOChannelConsole', () => {
         expect(engine.handle).toHaveBeenCalledTimes(1);
         expect(engine.handle).toHaveBeenCalledWith(
             expect.objectContaining({
-                externalId: createId('next_session-123'),
+                contextId: createId('next_session-123'),
                 userId,
                 content: 'hello',
             }),
@@ -243,56 +269,53 @@ describe('IOChannelConsole', () => {
             output,
             channelId,
             userId,
-            externalId,
+            contextId,
         );
 
-        const sending = consoleChannel.send({
-            type: 'outbound',
-            messageId: createId('message'),
-            externalId: createId('reply-session'),
-            userId,
+        const message: IOMessageOutbound = {
+            messageLocalId: createId('message'),
+            contextId: createId('reply-session'),
             content: 'A lantern flickers.',
-            createdAt: new Date('2026-01-01T00:00:00Z'),
-        });
+        };
 
-        await expect(sending).resolves.toBeUndefined();
+        const messageContextId = await consoleChannel.send(message);
+        expect(messageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(messageContextId).not.toBe(message.messageLocalId);
         expect(output.write).toHaveBeenCalledWith(
             'channel (reply-session) > A lantern flickers.\n',
         );
     });
 
-    test('sends each outbound message when given an array', async () => {
+    test('returns distinct external IDs when messages are sent individually', async () => {
         const output = createOutput();
         const consoleChannel = new IOChannelConsole(
             new PassThrough(),
             output,
             channelId,
             userId,
-            externalId,
+            contextId,
         );
 
-        const sending = consoleChannel.send([
+        const messages: [IOMessageOutbound, IOMessageOutbound] = [
             {
-                type: 'outbound',
-                messageId: createId('first'),
-                externalId: createId('reply-session'),
-                userId,
+                messageLocalId: createId('first'),
+                contextId: createId('reply-session'),
                 content: 'First line.',
-                createdAt: new Date('2026-01-01T00:00:00Z'),
             },
             {
-                type: 'outbound',
-                messageId: createId('second'),
-                externalId: createId('reply-session'),
-                userId,
+                messageLocalId: createId('second'),
+                contextId: createId('reply-session'),
                 content: 'Second line.',
-                createdAt: new Date('2026-01-01T00:00:00Z'),
             },
-        ]);
+        ];
 
-        await expect(sending).resolves.toBeUndefined();
+        const firstMessageContextId = await consoleChannel.send(messages[0]);
+        const secondMessageContextId = await consoleChannel.send(messages[1]);
+        expect(firstMessageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(secondMessageContextId).toMatch(/^[0-9a-f-]{36}$/u);
+        expect(secondMessageContextId).not.toBe(firstMessageContextId);
         expect(output.write).toHaveBeenNthCalledWith(1, 'channel (reply-session) > First line.\n');
-        expect(output.write).toHaveBeenNthCalledWith(2, 'channel (reply-session) > Second line.\n');
+        expect(output.write).toHaveBeenNthCalledWith(3, 'channel (reply-session) > Second line.\n');
     });
 
     function attachConsole(): {
@@ -311,7 +334,7 @@ describe('IOChannelConsole', () => {
             createOutput(),
             channelId,
             userId,
-            externalId,
+            contextId,
         );
 
         consoleChannel.attachEngine(engine);

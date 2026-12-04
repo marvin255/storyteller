@@ -1,25 +1,47 @@
 import type { IOMessageInbound } from '../../IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../IOChannel/IOMessageOutbound.js';
 import { repositoryToken } from '../../Persistence/RepositoryToken.js';
-import type { Story } from '../Story/Story.js';
 import type { LoggedIOMessage } from './LoggedIOMessage.js';
 
-/** Provides access to logged inbound and outbound messages. */
+/** Stores inbound, internal, and outbound message logs. */
 export interface LoggedIOMessageRepository {
     /**
-     * Inserts multiple I/O messages if they are not already logged.
-     * Returns the logged messages for the inserted rows and already logged messages.
+     * Inserts missing inbound or internal logs as pending, preserving their type, with no story.
+     * Returns new and existing logs in creation order.
      */
-    persistIOMessages(
-        messages: IOMessageInbound[] | IOMessageOutbound[],
-        story?: Story | number,
+    persistInbound(messages: IOMessageInbound | IOMessageInbound[]): Promise<LoggedIOMessage[]>;
+
+    /**
+     * Creates a new, pending log for each outbound message, with no external message ID.
+     * User and story IDs default to null unless supplied.
+     */
+    persistOutbound(
+        messages:
+            | Omit<IOMessageOutbound, 'messageLocalId'>
+            | Omit<IOMessageOutbound, 'messageLocalId'>[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
     ): Promise<LoggedIOMessage[]>;
 
-    /** Mark the selected logs handled and link them to the supplied story. */
-    markAllHandled(ids: number[] | LoggedIOMessage[], story: Story | number): Promise<void>;
+    /** Marks selected logs successful; omitted fields stay unchanged. */
+    markAllSuccess(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId'>>,
+    ): Promise<void>;
+
+    /** Marks one log successful; omitted fields stay unchanged. */
+    markSuccess(
+        message: LoggedIOMessage,
+        updates?: Partial<Pick<LoggedIOMessage, 'messageContextId' | 'userId' | 'storyId'>>,
+    ): Promise<void>;
+
+    /** Marks selected logs invalid; omitted fields stay unchanged. */
+    markInvalid(
+        messages: LoggedIOMessage | LoggedIOMessage[],
+        updates?: Partial<Pick<LoggedIOMessage, 'userId' | 'storyId' | 'statusReason'>>,
+    ): Promise<void>;
 }
 
-/** A unique token used to retrieve the message repository from the EntityManager. */
+/** Token for retrieving this repository from the entity manager. */
 // eslint-disable-next-line no-redeclare
 export const LoggedIOMessageRepository = repositoryToken<LoggedIOMessageRepository>(
     'LoggedIOMessageRepository',

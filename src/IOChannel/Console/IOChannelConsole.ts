@@ -7,6 +7,7 @@ import type { IOChannelSender } from '../../Contracts/IOChannel/IOChannelSender.
 import type { IOMessageInbound } from '../../Contracts/IOChannel/IOMessageInbound.js';
 import type { IOMessageOutbound } from '../../Contracts/IOChannel/IOMessageOutbound.js';
 import { createId, createRandomId, type Id } from '../../Contracts/Shared/Id.js';
+import { createLocale, type Locale } from '../../Contracts/Shared/Locale.js';
 
 type IOChannelConsoleCommand = Readonly<{
     isApplicable: (line: string) => boolean;
@@ -31,7 +32,7 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         {
             isApplicable: (line: string) => /^\/session-id\s+[A-Za-z0-9_-]+$/u.test(line),
             apply: (line: string) => {
-                this.externalId = createId(line.split(/\s+/u)[1]);
+                this.contextId = createId(line.split(/\s+/u)[1]);
                 this.writetMessagePlaceholder();
             },
         },
@@ -42,7 +43,8 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         private readonly output: Writable = process.stdout,
         private readonly channelId: Id = createId('storyteller'),
         private userId: Id = createId('console-user'),
-        private externalId: Id = createId('story'),
+        private contextId: Id = createId('story'),
+        private readonly locale: Locale = createLocale('en'),
     ) {}
 
     attachEngine(engine: Engine): void {
@@ -60,15 +62,10 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         });
     }
 
-    send(message: IOMessageOutbound | IOMessageOutbound[]): Promise<void> {
-        const messages = Array.isArray(message) ? message : [message];
-        messages
-            .map((outboundMessage) => this.formatOutboundMessage(outboundMessage))
-            .forEach((formattedMessage) => {
-                this.write(formattedMessage);
-            });
+    send(message: IOMessageOutbound): Promise<Id> {
+        this.write(this.formatOutboundMessage(message));
         this.writetMessagePlaceholder();
-        return Promise.resolve();
+        return Promise.resolve(createRandomId());
     }
 
     private async handleLine(
@@ -89,24 +86,25 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
     private createInboundMessage(message: string): IOMessageInbound {
         return {
             type: 'inbound',
-            messageId: createRandomId(),
-            externalId: this.externalId,
+            messageContextId: createRandomId(),
+            contextId: this.contextId,
             userId: this.userId,
             content: message,
+            locale: this.locale,
             createdAt: new Date(),
         };
     }
 
     private formatOutboundMessage(message: IOMessageOutbound): string {
-        return this.formatMessage(this.channelId, message.externalId, message.content);
+        return this.formatMessage(this.channelId, message.contextId, message.content);
     }
 
-    private formatMessage(sender: string, externalId: string, message: string): string {
-        return `${sender} (${externalId}) > ${message}\n`;
+    private formatMessage(sender: string, contextId: string, message: string): string {
+        return `${sender} (${contextId}) > ${message}\n`;
     }
 
     private writetMessagePlaceholder(): void {
-        this.write(`${this.userId} (${this.externalId}) > `);
+        this.write(`${this.userId} (${this.contextId}) > `);
     }
 
     private write(message: string): void {

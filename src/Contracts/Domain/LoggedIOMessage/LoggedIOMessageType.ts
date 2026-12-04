@@ -1,2 +1,3 @@
-/** Direction of a logged message relative to the engine. */
-export type LoggedIOMessageType = 'inbound' | 'outbound';
+import type { IOMessageInboundType } from '../../IOChannel/IOMessageInboundType.js';
+
+export type LoggedIOMessageType = IOMessageInboundType | 'outbound';

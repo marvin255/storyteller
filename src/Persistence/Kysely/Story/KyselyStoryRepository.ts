@@ -14,8 +14,13 @@ import { type KyselyStory, STORY_TABLE } from './KyselyStory.js';
 const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
     return {
         id: kyselyStory.id,
-        externalId: createId(kyselyStory.externalId),
+        contextId: createId(kyselyStory.contextId),
         status: kyselyStory.status,
+        description: kyselyStory.description,
+        genre: kyselyStory.genre,
+        narrativeStyle: kyselyStory.narrativeStyle,
+        currentChapterId: kyselyStory.currentChapterId,
+        storyBarrierAt: kyselyStory.storyBarrierAt,
     };
 };
 
@@ -25,18 +30,44 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
 export class KyselyStoryRepository implements StoryRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
-    async save(story: Story): Promise<void> {
-        await this.db
+    async update(
+        story: Pick<
+            Story,
+            'id' | 'status' | 'currentChapterId' | 'description' | 'genre' | 'narrativeStyle'
+        >,
+    ): Promise<void> {
+        const result = await this.db
             .updateTable(STORY_TABLE)
-            .set({ externalId: story.externalId, status: story.status })
+            .set((eb) => ({
+                status: story.status,
+                description: story.description,
+                genre: story.genre,
+                narrativeStyle: story.narrativeStyle,
+                currentChapterId: story.currentChapterId,
+                storyBarrierAt: eb
+                    .case()
+                    .when(
+                        eb.or([
+                            eb('status', 'is distinct from', story.status),
+                            eb('currentChapterId', 'is distinct from', story.currentChapterId),
+                        ]),
+                    )
+                    .then(sql<Date>`clock_timestamp()`)
+                    .else(eb.ref('storyBarrierAt'))
+                    .end(),
+            }))
             .where('id', '=', story.id)
-            .execute();
+            .executeTakeFirst();
+
+        if (result.numUpdatedRows === 0n) {
+            throw new Error(`Story with ID ${story.id.toString()} not found`);
+        }
     }
 
-    async findOrCreateActiveStoryForExternalId(externalId: Id): Promise<Story> {
-        // Namespace and hash the external ID into a stable signed 64-bit advisory lock key.
+    async findOrCreateActiveStoryForContextId(contextId: Id): Promise<Story> {
+        // Namespace and hash the context ID into a stable signed 64-bit advisory lock key.
         const lockKey = createHash('sha256')
-            .update(`story:${externalId}`)
+            .update(`story:${contextId}`)
             .digest()
             .readBigInt64BE(0)
             .toString();
@@ -51,7 +82,7 @@ export class KyselyStoryRepository implements StoryRepository {
                 const existing = await trx
                     .selectFrom(STORY_TABLE)
                     .selectAll()
-                    .where('externalId', '=', externalId)
+                    .where('contextId', '=', contextId)
                     .where('status', '!=', 'closed')
                     .executeTakeFirst();
 
@@ -61,7 +92,7 @@ export class KyselyStoryRepository implements StoryRepository {
 
                 const created = await trx
                     .insertInto(STORY_TABLE)
-                    .values({ externalId, status: 'new' })
+                    .values({ contextId, status: 'new', storyBarrierAt: null })
                     .returningAll()
                     .executeTakeFirstOrThrow();
 

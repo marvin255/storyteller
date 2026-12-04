@@ -1,15 +1,29 @@
-import { describe, expect, jest, test } from '@jest/globals';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import type { ApplicationConfig } from '../../../src/Contracts/Config/ApplicationConfig.js';
-import type { RepositoryToken } from '../../../src/Contracts/Persistence/RepositoryToken.js';
+import { ChapterRepository } from '../../../src/Contracts/Domain/Chapter/ChapterRepository.js';
+import { CharacterRepository } from '../../../src/Contracts/Domain/Character/CharacterRepository.js';
+import { LLMConversationMessageRepository } from '../../../src/Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
+import { LoggedIOMessageRepository } from '../../../src/Contracts/Domain/LoggedIOMessage/LoggedIOMessageRepository.js';
+import { PlaceRepository } from '../../../src/Contracts/Domain/Place/PlaceRepository.js';
+import { StoryRepository } from '../../../src/Contracts/Domain/Story/StoryRepository.js';
+import { KyselyChapterRepository } from '../../../src/Persistence/Kysely/Chapter/KyselyChapterRepository.js';
+import { KyselyCharacterRepository } from '../../../src/Persistence/Kysely/Character/KyselyCharacterRepository.js';
+import { KyselyLLMConversationMessageRepository } from '../../../src/Persistence/Kysely/LLMConversationMessage/KyselyLLMConversationMessageRepository.js';
+import { KyselyLoggedIOMessageRepository } from '../../../src/Persistence/Kysely/LoggedIOMessage/KyselyLoggedIOMessageRepository.js';
+import { KyselyPlaceRepository } from '../../../src/Persistence/Kysely/Place/KyselyPlaceRepository.js';
+import { KyselyStoryRepository } from '../../../src/Persistence/Kysely/Story/KyselyStoryRepository.js';
+import { createTestEntityManager } from '../../helper/Persistence/createTestEntityManager.js';
 
 const database = { name: 'database' };
+type RepositoryFactory = (db: typeof database) => Promise<unknown>;
+const repositories: Record<symbol, unknown> = {};
+const testEntityManager = createTestEntityManager(repositories);
 const entityManager = {
-    close: jest.fn(() => Promise.resolve()),
-    getRepository: <T>(_token: RepositoryToken<T>): Promise<T> => {
-        throw new Error('Not implemented by this test double.');
+    ...testEntityManager,
+    registerRepository(token: symbol, factory: RepositoryFactory) {
+        repositories[token] = factory(database);
     },
-    registerRepository: jest.fn(),
 };
 const createKysely = jest.fn((_config: ApplicationConfig) => database);
 const KyselyEntityManager = jest.fn(
@@ -30,6 +44,13 @@ const { createEntityManager } = await import('../../../src/Persistence/createEnt
 const config = {} as ApplicationConfig;
 
 describe('createEntityManager', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        for (const token of Object.getOwnPropertySymbols(repositories)) {
+            Reflect.deleteProperty(repositories, token);
+        }
+    });
+
     test('creates a Kysely entity manager with the configured database', async () => {
         await expect(createEntityManager(config)).resolves.toBe(entityManager);
         expect(createKysely).toHaveBeenCalledWith(config);
@@ -43,5 +64,42 @@ describe('createEntityManager', () => {
         });
 
         await expect(createEntityManager(config)).rejects.toBe(error);
+    });
+
+    test.each([
+        {
+            name: 'chapters',
+            token: ChapterRepository,
+            implementation: KyselyChapterRepository,
+        },
+        {
+            name: 'characters',
+            token: CharacterRepository,
+            implementation: KyselyCharacterRepository,
+        },
+        {
+            name: 'LLM conversation messages',
+            token: LLMConversationMessageRepository,
+            implementation: KyselyLLMConversationMessageRepository,
+        },
+        {
+            name: 'logged IO messages',
+            token: LoggedIOMessageRepository,
+            implementation: KyselyLoggedIOMessageRepository,
+        },
+        {
+            name: 'places',
+            token: PlaceRepository,
+            implementation: KyselyPlaceRepository,
+        },
+        {
+            name: 'stories',
+            token: StoryRepository,
+            implementation: KyselyStoryRepository,
+        },
+    ])('registers a repository for $name', async ({ token, implementation }) => {
+        const manager = await createEntityManager(config);
+
+        await expect(manager.getRepository<unknown>(token)).resolves.toBeInstanceOf(implementation);
     });
 });

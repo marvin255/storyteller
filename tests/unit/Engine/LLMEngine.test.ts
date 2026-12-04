@@ -2,21 +2,25 @@ import { describe, expect, jest, test } from '@jest/globals';
 
 import type { IOChannelSender } from '../../../src/Contracts/IOChannel/IOChannelSender.js';
 import type { IOMessageInbound } from '../../../src/Contracts/IOChannel/IOMessageInbound.js';
-import { createId } from '../../../src/Contracts/Shared/Id.js';
+import { createId, type Id } from '../../../src/Contracts/Shared/Id.js';
+import { createLocale } from '../../../src/Contracts/Shared/Locale.js';
 import { LLMEngine } from '../../../src/Engine/LLMEngine.js';
 
-const createMessage = (messageId: string): IOMessageInbound => ({
+const createMessage = (messageContextId: string): IOMessageInbound => ({
     type: 'inbound',
-    messageId: createId(messageId),
-    externalId: createId(`external-${messageId}`),
-    userId: createId(`user-${messageId}`),
-    content: `Input ${messageId}`,
+    messageContextId: createId(messageContextId),
+    contextId: createId(`context-${messageContextId}`),
+    userId: createId(`user-${messageContextId}`),
+    content: `Input ${messageContextId}`,
+    locale: createLocale('en'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
 });
 
 describe('LLMEngine', () => {
-    test.each([false, true])('preserves externalId in replies (batch: %p)', async (batch) => {
-        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(undefined);
+    test.each([false, true])('preserves contextId in replies (batch: %p)', async (batch) => {
+        const send = jest
+            .fn<IOChannelSender['send']>()
+            .mockResolvedValue(createId('external-message'));
         const engine = new LLMEngine({ send });
         const first = createMessage('one');
         const messages = batch ? [first, createMessage('two')] : [first];
@@ -26,18 +30,17 @@ describe('LLMEngine', () => {
         expect(send).toHaveBeenCalledTimes(messages.length);
         messages.forEach((message, index) => {
             expect(send).toHaveBeenNthCalledWith(index + 1, {
-                type: 'outbound',
-                messageId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-                externalId: message.externalId,
-                userId: message.userId,
+                messageLocalId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+                contextId: message.contextId,
                 content: `LLM response placeholder: ${message.content}`,
-                createdAt: expect.any(Date),
             });
         });
     });
 
     test('sends no replies for an empty batch', async () => {
-        const send = jest.fn<IOChannelSender['send']>().mockResolvedValue(undefined);
+        const send = jest
+            .fn<IOChannelSender['send']>()
+            .mockResolvedValue(createId('external-message'));
 
         await new LLMEngine({ send }).handle([]);
 
@@ -45,8 +48,8 @@ describe('LLMEngine', () => {
     });
 
     test('waits for each reply to be sent before sending the next and completing', async () => {
-        const firstSend = Promise.withResolvers<undefined>();
-        const secondSend = Promise.withResolvers<undefined>();
+        const firstSend = Promise.withResolvers<Id>();
+        const secondSend = Promise.withResolvers<Id>();
         const send = jest
             .fn<IOChannelSender['send']>()
             .mockReturnValueOnce(firstSend.promise)
@@ -59,12 +62,12 @@ describe('LLMEngine', () => {
             .then(completed);
 
         expect(send).toHaveBeenCalledTimes(1);
-        firstSend.resolve(undefined);
+        firstSend.resolve(createId('external-one'));
         await firstSend.promise;
         expect(send).toHaveBeenCalledTimes(2);
         expect(completed).not.toHaveBeenCalled();
 
-        secondSend.resolve(undefined);
+        secondSend.resolve(createId('external-two'));
         await handling;
         expect(completed).toHaveBeenCalledTimes(1);
     });
