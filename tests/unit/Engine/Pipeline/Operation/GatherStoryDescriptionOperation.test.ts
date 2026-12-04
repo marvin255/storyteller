@@ -81,6 +81,13 @@ const createHarness = (isCompleted = false) => {
     const jsonGeneration = jest.spyOn(client, 'generateJson').mockResolvedValue({ message, json });
     type ChatProvider = ConstructorParameters<typeof GatherStoryDescriptionOperation>[1];
     const llmChatProvider = jest.fn<ChatProvider>((config) => createLLMChatJson(config));
+    const getChatConfig = (index = 0) => {
+        const config = llmChatProvider.mock.calls[index]?.[0];
+        if (config === undefined) {
+            throw new Error(`Missing chat configuration for call ${String(index + 1)}.`);
+        }
+        return config;
+    };
     const operation = new GatherStoryDescriptionOperation(
         client,
         llmChatProvider,
@@ -97,6 +104,7 @@ const createHarness = (isCompleted = false) => {
         generateText,
         jsonGeneration,
         llmChatProvider,
+        getChatConfig,
         json,
         message,
     };
@@ -154,7 +162,7 @@ describe('GatherStoryDescriptionOperation', () => {
                 const userMessage = {
                     role: 'user',
                     text: 'Rendered story requirements prompt.',
-                };
+                } as const;
 
                 const result = await h.operation.run(input);
 
@@ -195,7 +203,7 @@ describe('GatherStoryDescriptionOperation', () => {
                 expect(h.jsonGeneration).toHaveBeenCalledTimes(1);
                 expect(h.jsonGeneration).toHaveBeenCalledWith({
                     instructions: 'Gather the requirements for a story.',
-                    schema: h.llmChatProvider.mock.calls[0]?.[0].schema,
+                    schema: h.getChatConfig().schema,
                     messages: [...history, userMessage],
                 });
                 expect(h.generateText).not.toHaveBeenCalled();
@@ -276,7 +284,7 @@ describe('GatherStoryDescriptionOperation', () => {
 
             const result = await h.operation.run(createContext());
 
-            expect(h.llmChatProvider.mock.calls[0]?.[0].schema.safeParse(json).success).toBe(true);
+            expect(h.getChatConfig().schema.safeParse(json).success).toBe(true);
             expect(result.storyChanges).toEqual({
                 status: 'description-gathered',
                 description: null,
@@ -290,19 +298,19 @@ describe('GatherStoryDescriptionOperation', () => {
         test('supplies a schema that requires all five structured fields with their correct types', async () => {
             const h = createHarness();
             await h.operation.run(createContext());
-            const schema = h.llmChatProvider.mock.calls[0]?.[0].schema;
+            const schema = h.getChatConfig().schema;
 
-            expect(schema?.safeParse(h.json).success).toBe(true);
-            expect(schema?.safeParse({ ...h.json, genre: '', narrativeStyle: '' }).success).toBe(
+            expect(schema.safeParse(h.json).success).toBe(true);
+            expect(schema.safeParse({ ...h.json, genre: '', narrativeStyle: '' }).success).toBe(
                 true,
             );
-            expect(schema?.safeParse({ ...h.json, isCompleted: 'true' }).success).toBe(false);
-            expect(schema?.safeParse({ ...h.json, isCompleted: undefined }).success).toBe(false);
-            expect(schema?.safeParse({ ...h.json, genre: 'sci-fi' }).success).toBe(true);
-            expect(schema?.safeParse({ ...h.json, genre: 'science fiction' }).success).toBe(false);
+            expect(schema.safeParse({ ...h.json, isCompleted: 'true' }).success).toBe(false);
+            expect(schema.safeParse({ ...h.json, isCompleted: undefined }).success).toBe(false);
+            expect(schema.safeParse({ ...h.json, genre: 'sci-fi' }).success).toBe(true);
+            expect(schema.safeParse({ ...h.json, genre: 'science fiction' }).success).toBe(false);
             for (const field of ['description', 'genre', 'narrativeStyle', 'message'] as const) {
-                expect(schema?.safeParse({ ...h.json, [field]: undefined }).success).toBe(false);
-                expect(schema?.safeParse({ ...h.json, [field]: false }).success).toBe(false);
+                expect(schema.safeParse({ ...h.json, [field]: undefined }).success).toBe(false);
+                expect(schema.safeParse({ ...h.json, [field]: false }).success).toBe(false);
             }
         });
 
@@ -366,7 +374,7 @@ describe('GatherStoryDescriptionOperation', () => {
             expect(h.repository.getMessagesByStoryAndType).toHaveBeenCalledTimes(2);
             expect(h.jsonGeneration).toHaveBeenLastCalledWith({
                 instructions: 'Gather the requirements for a story.',
-                schema: h.llmChatProvider.mock.calls[1]?.[0].schema,
+                schema: h.getChatConfig(1).schema,
                 messages: [
                     ...storedHistory,
                     { role: 'user', text: 'Rendered story requirements prompt.' },
