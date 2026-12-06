@@ -53,7 +53,7 @@ describe('createLLMChatJson', () => {
         const textInput = { role: 'user', text: 'Summarize.' } as const;
         const textReply = await textChat.newMessage(textInput);
         expect(textReply).toEqual(textMessage);
-        // @ts-expect-error The inherited text method still returns a plain assistant message.
+        // @ts-expect-error The text method still returns a plain assistant message.
         expect(textReply.json).toBeUndefined();
         expect(generateText).toHaveBeenCalledWith({
             instructions: 'Tell a story.',

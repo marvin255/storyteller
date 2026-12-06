@@ -15,4 +15,7 @@ export type LLMChatReplyJson<T> = LLMMessage<'assistant'> & Readonly<{ json: T }
 export interface LLMChatJson<T> extends LLMChat {
     /** Adds a user message and returns an assistant reply with validated JSON. */
     newMessageJson(request: LLMMessage<'user'>): Promise<LLMChatReplyJson<T>>;
+
+    /** Creates a chat with a new response schema while sharing the same message collection. */
+    withSchema<U>(schema: z.ZodType<U>): LLMChatJson<U>;
 }

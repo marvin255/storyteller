@@ -2,249 +2,103 @@ import { describe, expect, jest, test } from '@jest/globals';
 
 import type { LLMClient } from '../../../src/Contracts/LLM/LLMClient.js';
 import type { LLMMessage } from '../../../src/Contracts/LLM/LLMMessage.js';
-import type { LLMResponse } from '../../../src/Contracts/LLM/LLMResponse.js';
 import { LLMChatImpl } from '../../../src/LLM/LLMChatImpl.js';
-
-const generateJson: LLMClient['generateJson'] = () =>
-    Promise.reject(new Error('Unexpected JSON generation.'));
+import { LLMChatMessageCollection } from '../../../src/LLM/LLMChatMessageCollection.js';
 
 const user = (text: string): LLMMessage<'user'> => ({ role: 'user', text });
 const assistant = (text: string): LLMMessage<'assistant'> => ({ role: 'assistant', text });
 
+const createHarness = (instructions?: string | null) => {
+    const history = [user('Earlier'), assistant('Earlier reply')];
+    const messageProvider = jest
+        .fn<() => Promise<readonly LLMMessage[]>>()
+        .mockResolvedValue(history);
+    const messages = new LLMChatMessageCollection(messageProvider);
+    const reply = assistant('A text reply');
+    const generateText = jest.fn<LLMClient['generateText']>().mockResolvedValue({ message: reply });
+    const client: LLMClient = {
+        generateText,
+        generateJson: () => Promise.reject(new Error('Unexpected JSON generation.')),
+    };
+    const generateJson = jest.spyOn(client, 'generateJson');
+    const chat = new LLMChatImpl({ client, instructions }, messages);
+
+    return { chat, messages, history, messageProvider, reply, generateText, generateJson };
+};
+
 describe('LLMChatImpl', () => {
     describe('newMessage', () => {
-        test('passes instructions and keeps completed turns in order without a history provider', async () => {
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValueOnce({ message: assistant('First reply') })
-                .mockResolvedValueOnce({ message: assistant('Second reply') });
-            const chat = new LLMChatImpl({
-                client: { generateText, generateJson },
-                instructions: 'Tell a story.',
-            });
+        test.each(['Tell a story.', null, undefined])(
+            'generates a text reply with collection history and instructions %p',
+            async (instructions) => {
+                const h = createHarness(instructions);
+                const input = user('Continue');
 
-            await expect(chat.getAllMessages()).resolves.toEqual([]);
-            await expect(chat.getNewMessages()).resolves.toEqual([]);
-            await expect(chat.newMessage(user('First'))).resolves.toEqual(assistant('First reply'));
-            await expect(chat.newMessage(user('Second'))).resolves.toEqual(
-                assistant('Second reply'),
-            );
+                await expect(h.chat.newMessage(input)).resolves.toEqual(h.reply);
 
-            expect(generateText.mock.calls).toEqual([
-                [{ instructions: 'Tell a story.', messages: [user('First')] }],
-                [
-                    {
-                        instructions: 'Tell a story.',
-                        messages: [user('First'), assistant('First reply'), user('Second')],
-                    },
-                ],
-            ]);
-            const messages = [
-                user('First'),
-                assistant('First reply'),
-                user('Second'),
-                assistant('Second reply'),
-            ];
-            await expect(chat.getAllMessages()).resolves.toEqual(messages);
-            await expect(chat.getNewMessages()).resolves.toEqual(messages);
-        });
-
-        test('serializes overlapping turns and copies queued input at call time', async () => {
-            const firstResponse = Promise.withResolvers<LLMResponse>();
-            const firstStarted = Promise.withResolvers<undefined>();
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockImplementationOnce(() => {
-                    firstStarted.resolve(undefined);
-                    return firstResponse.promise;
-                })
-                .mockResolvedValueOnce({ message: assistant('Second reply') });
-            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
-            const secondInput = { role: 'user' as const, text: 'Second' };
-
-            const first = chat.newMessage(user('First'));
-            const second = chat.newMessage(secondInput);
-            secondInput.text = 'Changed after enqueueing';
-            await firstStarted.promise;
-
-            expect(generateText).toHaveBeenCalledTimes(1);
-            expect(generateText).toHaveBeenNthCalledWith(1, {
-                instructions: undefined,
-                messages: [user('First')],
-            });
-            await expect(chat.getNewMessages()).resolves.toEqual([user('First')]);
-
-            firstResponse.resolve({ message: assistant('First reply') });
-            await expect(first).resolves.toEqual(assistant('First reply'));
-            await expect(second).resolves.toEqual(assistant('Second reply'));
-
-            expect(generateText).toHaveBeenNthCalledWith(2, {
-                instructions: undefined,
-                messages: [user('First'), assistant('First reply'), user('Second')],
-            });
-            await expect(chat.getAllMessages()).resolves.toEqual([
-                user('First'),
-                assistant('First reply'),
-                user('Second'),
-                assistant('Second reply'),
-            ]);
-        });
-
-        test.each(['rejection', 'synchronous throw'] as const)(
-            'continues queued turns after a client %s',
-            async (failure) => {
-                const error = new Error('Generation failed');
-                const generateText = jest
-                    .fn<LLMClient['generateText']>()
-                    .mockImplementationOnce(() => {
-                        if (failure === 'synchronous throw') {
-                            throw error;
-                        }
-                        return Promise.reject(error);
-                    })
-                    .mockResolvedValueOnce({ message: assistant('Recovered') });
-                const chat = new LLMChatImpl({ client: { generateText, generateJson } });
-
-                const first = chat.newMessage(user('First'));
-                const second = chat.newMessage(user('Second'));
-
-                await expect(first).rejects.toBe(error);
-                await expect(second).resolves.toEqual(assistant('Recovered'));
-                expect(generateText).toHaveBeenCalledTimes(2);
+                expect(h.generateText).toHaveBeenCalledTimes(1);
+                expect(h.generateText).toHaveBeenCalledWith({
+                    instructions,
+                    messages: [...h.history, input],
+                });
+                expect(h.generateJson).not.toHaveBeenCalled();
+                await expect(h.messages.getNewMessages()).resolves.toEqual([input, h.reply]);
             },
         );
 
-        test('retries history after a synchronous provider failure', async () => {
+        test.each(['rejection', 'synchronous throw'] as const)(
+            'propagates a text generation %s without recording an assistant reply',
+            async (failure) => {
+                const h = createHarness();
+                const error = new Error('Generation failed');
+                h.generateText.mockImplementation(() => {
+                    if (failure === 'synchronous throw') {
+                        throw error;
+                    }
+                    return Promise.reject(error);
+                });
+
+                await expect(h.chat.newMessage(user('Continue'))).rejects.toBe(error);
+
+                expect(h.generateJson).not.toHaveBeenCalled();
+                await expect(h.messages.getNewMessages()).resolves.toEqual([user('Continue')]);
+            },
+        );
+
+        test('does not generate a reply when collection history cannot be loaded', async () => {
+            const h = createHarness();
             const error = new Error('History unavailable');
-            const messageProvider = jest
-                .fn<() => Promise<LLMMessage[]>>()
-                .mockImplementationOnce(() => {
-                    throw error;
-                })
-                .mockResolvedValueOnce([]);
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValue({ message: assistant('Recovered') });
-            const chat = new LLMChatImpl({
-                client: { generateText, generateJson },
-                messageProvider,
-            });
+            h.messageProvider.mockRejectedValue(error);
 
-            const first = chat.newMessage(user('First'));
-            const second = chat.newMessage(user('Second'));
+            await expect(h.chat.newMessage(user('Continue'))).rejects.toBe(error);
 
-            await expect(first).rejects.toBe(error);
-            await expect(second).resolves.toEqual(assistant('Recovered'));
-            expect(messageProvider).toHaveBeenCalledTimes(2);
-            expect(generateText).toHaveBeenCalledTimes(1);
+            expect(h.generateText).not.toHaveBeenCalled();
+            expect(h.generateJson).not.toHaveBeenCalled();
         });
     });
 
     describe('getAllMessages', () => {
-        test('shares an in-flight history load between reads and a new turn, then caches it', async () => {
-            const history = Promise.withResolvers<LLMMessage[]>();
-            const loadStarted = Promise.withResolvers<undefined>();
-            const messageProvider = jest.fn(() => {
-                loadStarted.resolve(undefined);
-                return history.promise;
-            });
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValue({ message: assistant('New reply') });
-            const chat = new LLMChatImpl({
-                client: { generateText, generateJson },
-                messageProvider,
-            });
+        test('reads history and new messages from the supplied collection without generation', async () => {
+            const h = createHarness();
+            h.messages.addMessage(user('New'));
 
-            const firstRead = chat.getAllMessages();
-            const secondRead = chat.getAllMessages();
-            const turn = chat.newMessage(user('New'));
-            await loadStarted.promise;
-            await expect(chat.getNewMessages()).resolves.toEqual([user('New')]);
-            expect(messageProvider).toHaveBeenCalledTimes(1);
-            expect(generateText).not.toHaveBeenCalled();
+            await expect(h.chat.getAllMessages()).resolves.toEqual([...h.history, user('New')]);
 
-            const oldMessages = [user('Old'), assistant('Old reply')];
-            history.resolve(oldMessages);
-            await Promise.all([firstRead, secondRead, turn]);
-
-            expect(generateText).toHaveBeenCalledWith({
-                instructions: undefined,
-                messages: [...oldMessages, user('New')],
-            });
-            await expect(chat.getAllMessages()).resolves.toEqual([
-                ...oldMessages,
-                user('New'),
-                assistant('New reply'),
-            ]);
-            await expect(chat.getNewMessages()).resolves.toEqual([
-                user('New'),
-                assistant('New reply'),
-            ]);
-            expect(messageProvider).toHaveBeenCalledTimes(1);
-        });
-
-        test('retries a failed shared history load on the next turn', async () => {
-            const error = new Error('History unavailable');
-            const history = Promise.withResolvers<LLMMessage[]>();
-            const messageProvider = jest
-                .fn<() => Promise<LLMMessage[]>>()
-                .mockReturnValueOnce(history.promise)
-                .mockResolvedValueOnce([user('Old')]);
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValue({ message: assistant('Recovered') });
-            const chat = new LLMChatImpl({
-                client: { generateText, generateJson },
-                messageProvider,
-            });
-
-            const reads = Promise.all([chat.getAllMessages(), chat.getAllMessages()]);
-            const rejection = expect(reads).rejects.toBe(error);
-            history.reject(error);
-            await rejection;
-            expect(messageProvider).toHaveBeenCalledTimes(1);
-
-            await expect(chat.newMessage(user('New'))).resolves.toEqual(assistant('Recovered'));
-            expect(generateText).toHaveBeenCalledWith({
-                instructions: undefined,
-                messages: [user('Old'), user('New')],
-            });
-            expect(messageProvider).toHaveBeenCalledTimes(2);
-        });
-
-        test('returns copies of message arrays and objects', async () => {
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValue({ message: assistant('Reply') });
-            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
-            await chat.newMessage(user('New'));
-
-            const messages = await chat.getAllMessages();
-            for (const message of messages) {
-                Object.assign(message, { text: 'Changed' });
-            }
-            Object.assign(messages, { length: 0 });
-
-            await expect(chat.getAllMessages()).resolves.toEqual([user('New'), assistant('Reply')]);
+            expect(h.generateText).not.toHaveBeenCalled();
+            expect(h.generateJson).not.toHaveBeenCalled();
         });
     });
 
     describe('getNewMessages', () => {
-        test('returns copies of message arrays and objects', async () => {
-            const generateText = jest
-                .fn<LLMClient['generateText']>()
-                .mockResolvedValue({ message: assistant('Reply') });
-            const chat = new LLMChatImpl({ client: { generateText, generateJson } });
-            await chat.newMessage(user('New'));
+        test('reads new messages from the supplied collection without loading history or generating', async () => {
+            const h = createHarness();
+            h.messages.addMessage(user('New'));
 
-            const messages = await chat.getNewMessages();
-            for (const message of messages) {
-                Object.assign(message, { text: 'Changed' });
-            }
-            Object.assign(messages, { length: 0 });
+            await expect(h.chat.getNewMessages()).resolves.toEqual([user('New')]);
 
-            await expect(chat.getNewMessages()).resolves.toEqual([user('New'), assistant('Reply')]);
+            expect(h.messageProvider).not.toHaveBeenCalled();
+            expect(h.generateText).not.toHaveBeenCalled();
+            expect(h.generateJson).not.toHaveBeenCalled();
         });
     });
 });
