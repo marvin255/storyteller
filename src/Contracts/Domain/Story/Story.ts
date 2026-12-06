@@ -13,6 +13,10 @@ export interface Story {
     status: StoryStatus;
     /** Description of the story. */
     description: string | null;
+    /** Planned opening of the story, or null until generated. */
+    plannedStart: string | null;
+    /** Planned outcome of the story, or null until generated. */
+    plannedTarget: string | null;
     /** Genre of the story. */
     genre: string | null;
     /** Narrative style used to tell the story. */

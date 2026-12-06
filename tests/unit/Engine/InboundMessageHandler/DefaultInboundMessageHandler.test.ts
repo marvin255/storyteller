@@ -38,6 +38,8 @@ const createStory = (storyBarrierAt: Date | null): Story => ({
     description: null,
     genre: null,
     narrativeStyle: null,
+    plannedStart: null,
+    plannedTarget: null,
     currentChapterId: null,
     storyBarrierAt,
 });
@@ -136,6 +138,31 @@ describe('DefaultInboundMessageHandler', () => {
                 expect({ story, messages }).toEqual(snapshot);
                 expect(h.entityManager.getRepositoryRequests()).toEqual([]);
                 expect(h.validate).not.toHaveBeenCalled();
+            },
+        );
+
+        test.each(['internal', 'outbound'] as const)(
+            'accepts %s messages created before the barrier in a mixed batch',
+            async (type) => {
+                const h = createHarness();
+                const barrierAt = new Date('2026-01-02T00:00:00Z');
+                const story = createStory(barrierAt);
+                const delayed = createLog(createMessage('delayed'));
+                const bypassed: LoggedIOMessage = {
+                    ...createLog(createMessage('bypassed'), 2),
+                    type,
+                };
+                const atBarrier = createLog(
+                    { ...createMessage('at-barrier'), createdAt: barrierAt },
+                    3,
+                );
+
+                await expect(
+                    h.handler.applyStoryBarrier(story, [delayed, bypassed, atBarrier]),
+                ).resolves.toEqual({
+                    messages: [bypassed, atBarrier],
+                    messagesBehindBarrier: [delayed],
+                });
             },
         );
 

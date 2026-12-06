@@ -11,6 +11,8 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .addColumn('contextId', 'varchar(50)', (col) => col.notNull())
         .addColumn('status', 'varchar(50)', (col) => col.notNull())
         .addColumn('description', 'text')
+        .addColumn('plannedStart', 'text')
+        .addColumn('plannedTarget', 'text')
         .addColumn('genre', 'varchar(255)')
         .addColumn('narrativeStyle', 'text')
         .addColumn('storyBarrierAt', 'timestamptz')

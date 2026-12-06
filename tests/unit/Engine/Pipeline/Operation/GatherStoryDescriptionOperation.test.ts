@@ -38,6 +38,8 @@ const createContext = (): PipelineOperationContext => ({
         description: null,
         genre: null,
         narrativeStyle: null,
+        plannedStart: null,
+        plannedTarget: null,
         currentChapterId: null,
         storyBarrierAt: null,
     },
@@ -195,7 +197,7 @@ describe('GatherStoryDescriptionOperation', () => {
                 );
                 expect(h.createPrompt).toHaveBeenNthCalledWith(
                     2,
-                    'gather_story_conversation',
+                    'gather_story_description_2_conversation',
                     { messages },
                     context.locale,
                 );
@@ -326,7 +328,7 @@ describe('GatherStoryDescriptionOperation', () => {
             );
             expect(h.createPrompt).toHaveBeenNthCalledWith(
                 2,
-                'gather_story_initial',
+                'gather_story_description_1_initial',
                 { messages: context.messages },
                 undefined,
             );
@@ -366,7 +368,7 @@ describe('GatherStoryDescriptionOperation', () => {
                 undefined,
             );
             expect(h.createPrompt).toHaveBeenLastCalledWith(
-                'gather_story_conversation',
+                'gather_story_description_2_conversation',
                 { messages },
                 undefined,
             );

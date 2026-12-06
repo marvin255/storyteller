@@ -15,5 +15,7 @@ export type ApplicationConfig = Readonly<{
     }>;
     logging?: Readonly<{
         minLevel?: string;
+        /** Log file path. Defaults to stdout when omitted. */
+        destination?: string;
     }>;
 }>;

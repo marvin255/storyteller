@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { LLMConversationMessage } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import { LLMConversationMessageRepository } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
+import { InternalMessageCodes } from '../../../Contracts/Engine/InternalMessageCodes.js';
 import type {
     LLMChatConfigJson,
     LLMChatJson,
@@ -19,8 +20,8 @@ import type { PipelineOperationContext } from '../PipelineOperationContext.js';
 import type { PipelineOperationResult } from '../PipelineOperationResult.js';
 
 const CONVERSATION_TYPE = 'GatherStoryDescriptionOperation';
-const PROMPT_INITIAL = 'gather_story_initial';
-const PROMPT_CONVERSATION = 'gather_story_conversation';
+const PROMPT_INITIAL = 'gather_story_description_1_initial';
+const PROMPT_CONVERSATION = 'gather_story_description_2_conversation';
 
 const storyDescriptionSchema = z.object({
     isCompleted: z
@@ -143,7 +144,7 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
             llmConversationMessages: newMessages.map((message) =>
                 this.createConversationMessage(message),
             ),
-            internalMessages: ['re-throw'],
+            internalMessages: [InternalMessageCodes.rerunPipeline],
         };
     }
 

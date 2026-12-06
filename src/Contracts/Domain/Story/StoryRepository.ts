@@ -11,7 +11,14 @@ export interface StoryRepository {
     update(
         story: Pick<
             Story,
-            'id' | 'status' | 'currentChapterId' | 'description' | 'genre' | 'narrativeStyle'
+            | 'id'
+            | 'status'
+            | 'currentChapterId'
+            | 'description'
+            | 'genre'
+            | 'narrativeStyle'
+            | 'plannedStart'
+            | 'plannedTarget'
         >,
     ): Promise<void>;
 }

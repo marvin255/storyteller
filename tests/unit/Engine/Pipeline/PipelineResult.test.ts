@@ -19,6 +19,8 @@ const createResult = (): PipelineResult => ({
         description: null,
         genre: null,
         narrativeStyle: null,
+        plannedStart: null,
+        plannedTarget: null,
         currentChapterId: null,
         storyBarrierAt: null,
     }),
@@ -50,7 +52,14 @@ const createResult = (): PipelineResult => ({
     ]),
     places: Object.freeze([{ name: 'Harbor', description: 'A busy port.', storyId: 42 }]),
     chapters: Object.freeze([
-        { name: 'Arrival', plannedStart: 'At sea.', plannedTarget: 'Reach shore.', storyId: 42 },
+        {
+            number: 1,
+            name: 'Arrival',
+            description: 'Arrive at the port.',
+            plannedStart: 'At sea.',
+            plannedTarget: 'Reach shore.',
+            storyId: 42,
+        },
     ]),
 });
 
@@ -112,7 +121,9 @@ describe('addOperationResultToPipelineResult', () => {
             chapters: [
                 {
                     id: 7,
+                    number: 2,
                     name: 'Journey',
+                    description: 'Travel through the forest.',
                     plannedStart: 'At shore.',
                     plannedTarget: 'Find a path.',
                 },
@@ -167,7 +178,9 @@ describe('addOperationResultToPipelineResult', () => {
                 ...previous.chapters,
                 {
                     id: 7,
+                    number: 2,
                     name: 'Journey',
+                    description: 'Travel through the forest.',
                     plannedStart: 'At shore.',
                     plannedTarget: 'Find a path.',
                     storyId: 42,

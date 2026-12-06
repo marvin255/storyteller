@@ -8,9 +8,11 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
     await db.schema
         .createTable(CHAPTER_TABLE)
         .addColumn('id', 'integer', (col) => col.generatedByDefaultAsIdentity().primaryKey())
+        .addColumn('number', 'integer', (col) => col.notNull())
         .addColumn('name', 'varchar(255)', (col) => col.notNull())
-        .addColumn('plannedStart', 'text', (col) => col.notNull())
-        .addColumn('plannedTarget', 'text', (col) => col.notNull())
+        .addColumn('description', 'text', (col) => col.notNull())
+        .addColumn('plannedStart', 'text')
+        .addColumn('plannedTarget', 'text')
         .addColumn('storyId', 'integer', (col) => col.notNull().references('story.id'))
         .execute();
 

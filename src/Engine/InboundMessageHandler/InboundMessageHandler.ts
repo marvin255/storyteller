@@ -12,7 +12,7 @@ export interface InboundMessageHandler {
     /** Returns valid stored messages after persisting validation failures. */
     handle(message: IOMessageInbound | IOMessageInbound[]): Promise<InboundMessageHandlerResponse>;
 
-    /** Partitions messages by creation time, placing those strictly before the story barrier behind it. */
+    /** Places only inbound messages created strictly before the story barrier behind it. */
     applyStoryBarrier(
         story: Story,
         messages: LoggedIOMessage[],

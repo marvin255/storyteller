@@ -21,19 +21,38 @@ describe('KyselyChapterRepository', () => {
             status: 'new',
         });
     const createChapter = (storyId: number): Omit<Chapter, 'id'> => ({
+        number: 1,
         name: 'Arrival',
+        description: 'Arrive at the port.',
         plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
         plannedTarget: 'Reach the destination. '.repeat(100),
         storyId,
     });
 
     describe('create', () => {
+        test('stores a chapter without planned endpoints', async () => {
+            const story = await createStory();
+            const chapter = {
+                ...createChapter(story.id),
+                plannedStart: null,
+                plannedTarget: null,
+            };
+            const repository = new KyselyChapterRepository(database());
+
+            const stored = await repository.create([chapter]);
+
+            expect(stored).toEqual([{ ...chapter, id: expect.any(Number) }]);
+            await expect(selectFromDb(CHAPTER_TABLE, { storyId: story.id })).resolves.toEqual(
+                stored,
+            );
+        });
+
         test('stores a batch with generated IDs for the supplied stories', async () => {
             const story = await createStory();
             const otherStory = await createStory();
             const chapters = [
                 createChapter(story.id),
-                { ...createChapter(otherStory.id), name: 'Journey' },
+                { ...createChapter(otherStory.id), number: 2, name: 'Journey' },
             ];
             const original = chapters.map((chapter) => ({ ...chapter }));
             const repository = new KyselyChapterRepository(database());
@@ -78,13 +97,28 @@ describe('KyselyChapterRepository', () => {
     });
 
     describe('update', () => {
+        test('clears planned endpoints', async () => {
+            const story = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter = { ...stored, plannedStart: null, plannedTarget: null };
+            const repository = new KyselyChapterRepository(database());
+
+            await repository.update(chapter);
+
+            await expect(selectFromDb(CHAPTER_TABLE, { id: stored.id })).resolves.toEqual([
+                chapter,
+            ]);
+        });
+
         test('updates one chapter and leaves other chapters unchanged', async () => {
             const story = await createStory();
             const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
             const unrelated = await createInDb(CHAPTER_TABLE, createChapter(story.id));
             const chapter: Chapter = {
                 ...stored,
+                number: 3,
                 name: 'Updated name',
+                description: 'Updated chapter description.',
                 plannedStart: 'Updated opening. '.repeat(100),
                 plannedTarget: 'Updated outcome. '.repeat(100),
             };

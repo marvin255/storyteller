@@ -71,14 +71,30 @@ describe('KyselyStoryRepository', () => {
                         description: 'A traveler searches for a lost city.\nThe journey begins.',
                         genre: 'Fantasy',
                         narrativeStyle: 'Third person.\nA lyrical voice.',
+                        plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
+                        plannedTarget: 'Discover the lost city. '.repeat(100),
                     },
                     {
                         description: 'A detective investigates a disappearance.',
                         genre: 'Mystery',
                         narrativeStyle: 'First person, past tense.',
+                        plannedStart: 'A detective arrives.',
+                        plannedTarget: 'The missing person returns.',
                     },
-                    { description: '', genre: '', narrativeStyle: '' },
-                    { description: null, genre: null, narrativeStyle: null },
+                    {
+                        description: '',
+                        genre: '',
+                        narrativeStyle: '',
+                        plannedStart: '',
+                        plannedTarget: '',
+                    },
+                    {
+                        description: null,
+                        genre: null,
+                        narrativeStyle: null,
+                        plannedStart: null,
+                        plannedTarget: null,
+                    },
                 ]) {
                     const updated = { ...stored, ...details };
 
@@ -138,13 +154,17 @@ describe('KyselyStoryRepository', () => {
                 status: 'new',
             });
             const firstChapter = await createInDb(CHAPTER_TABLE, {
+                number: 1,
                 name: 'Opening',
+                description: 'Meet the village residents.',
                 plannedStart: 'Begin the adventure',
                 plannedTarget: 'Leave the village',
                 storyId: story.id,
             });
             const secondChapter = await createInDb(CHAPTER_TABLE, {
+                number: 2,
                 name: 'Journey',
+                description: 'Travel through the forest.',
                 plannedStart: 'Enter the forest',
                 plannedTarget: 'Reach the city',
                 storyId: story.id,
@@ -316,6 +336,8 @@ describe('KyselyStoryRepository', () => {
                 description: null,
                 genre: null,
                 narrativeStyle: null,
+                plannedStart: null,
+                plannedTarget: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -335,6 +357,8 @@ describe('KyselyStoryRepository', () => {
                     description: 'An expedition into an ancient forest.',
                     genre: 'Adventure',
                     narrativeStyle: 'Third person, present tense.',
+                    plannedStart: 'The traveler leaves home.',
+                    plannedTarget: 'The traveler reaches the city.',
                 });
                 const repository = new KyselyStoryRepository(db);
 
@@ -347,6 +371,8 @@ describe('KyselyStoryRepository', () => {
                     description: inserted.description,
                     genre: inserted.genre,
                     narrativeStyle: inserted.narrativeStyle,
+                    plannedStart: inserted.plannedStart,
+                    plannedTarget: inserted.plannedTarget,
                     currentChapterId: null,
                     storyBarrierAt: null,
                 });
@@ -373,6 +399,8 @@ describe('KyselyStoryRepository', () => {
                 description: null,
                 genre: null,
                 narrativeStyle: null,
+                plannedStart: null,
+                plannedTarget: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -399,6 +427,8 @@ describe('KyselyStoryRepository', () => {
                 description: null,
                 genre: null,
                 narrativeStyle: null,
+                plannedStart: null,
+                plannedTarget: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -433,6 +463,8 @@ describe('KyselyStoryRepository', () => {
                 description: null,
                 genre: null,
                 narrativeStyle: null,
+                plannedStart: null,
+                plannedTarget: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });

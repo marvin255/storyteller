@@ -4,12 +4,16 @@ import type { Story } from '../Story/Story.js';
 export interface Chapter {
     /** Database row ID. */
     id: number;
+    /** Chapter's position in the story, starting at 1. */
+    number: number;
     /** Chapter name. */
     name: string;
+    /** Description of the chapter's events and purpose. */
+    description: string;
     /** Planned opening of the chapter. */
-    plannedStart: string;
+    plannedStart: string | null;
     /** Planned outcome of the chapter. */
-    plannedTarget: string;
+    plannedTarget: string | null;
     /** Linked story ID. */
     storyId: Story['id'];
 }

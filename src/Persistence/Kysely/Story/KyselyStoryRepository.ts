@@ -17,6 +17,8 @@ const convertKyselyToDomain = (kyselyStory: KyselyStory): Story => {
         contextId: createId(kyselyStory.contextId),
         status: kyselyStory.status,
         description: kyselyStory.description,
+        plannedStart: kyselyStory.plannedStart,
+        plannedTarget: kyselyStory.plannedTarget,
         genre: kyselyStory.genre,
         narrativeStyle: kyselyStory.narrativeStyle,
         currentChapterId: kyselyStory.currentChapterId,
@@ -33,7 +35,14 @@ export class KyselyStoryRepository implements StoryRepository {
     async update(
         story: Pick<
             Story,
-            'id' | 'status' | 'currentChapterId' | 'description' | 'genre' | 'narrativeStyle'
+            | 'id'
+            | 'status'
+            | 'currentChapterId'
+            | 'description'
+            | 'genre'
+            | 'narrativeStyle'
+            | 'plannedStart'
+            | 'plannedTarget'
         >,
     ): Promise<void> {
         const result = await this.db
@@ -41,6 +50,8 @@ export class KyselyStoryRepository implements StoryRepository {
             .set((eb) => ({
                 status: story.status,
                 description: story.description,
+                plannedStart: story.plannedStart,
+                plannedTarget: story.plannedTarget,
                 genre: story.genre,
                 narrativeStyle: story.narrativeStyle,
                 currentChapterId: story.currentChapterId,

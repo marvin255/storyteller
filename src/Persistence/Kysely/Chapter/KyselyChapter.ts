@@ -4,9 +4,11 @@ export const CHAPTER_TABLE = 'chapter';
 
 export interface ChapterTable {
     id: Generated<number>;
+    number: number;
     name: string;
-    plannedStart: string;
-    plannedTarget: string;
+    description: string;
+    plannedStart: string | null;
+    plannedTarget: string | null;
     storyId: number;
 }
 

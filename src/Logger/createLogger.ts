@@ -1,16 +1,19 @@
-import pino, { type Logger as Pino } from 'pino';
+import pino from 'pino';
 
 import type { ApplicationConfig } from '../Contracts/Config/ApplicationConfig.js';
 import type { Logger } from '../Contracts/Logger/Logger.js';
 import { CompositeLogger } from './CompositeLogger.js';
+import { createPinoConfig } from './createPinoConfig.js';
+import { PinoLogger } from './PinoLogger.js';
 
 /** Factory function to create a Pino logger based on the provided configuration. */
-const createPinoLogger = (config: ApplicationConfig): Pino => {
-    let pinoConfig: pino.LoggerOptions = {};
-    if (config.logging?.minLevel) {
-        pinoConfig.level = config.logging.minLevel;
-    }
-    return pino(pinoConfig);
+const createPinoLogger = (config: ApplicationConfig): Logger => {
+    const pinoConfig = createPinoConfig(config);
+    const destination = config.logging?.destination;
+    const logger = destination
+        ? pino(pinoConfig, pino.destination({ dest: destination, sync: true }))
+        : pino(pinoConfig);
+    return new PinoLogger(logger);
 };
 
 /** Factory function to create an array of loggers based on the provided configuration. */
