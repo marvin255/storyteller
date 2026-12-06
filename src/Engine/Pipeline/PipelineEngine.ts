@@ -190,6 +190,7 @@ export class PipelineEngine implements Engine {
     ): Promise<void> {
         let outboundMessages: LoggedIOMessage[];
         try {
+            logger.info('Pipeline updates started');
             outboundMessages = await this.entityManager.runInTransaction((em) =>
                 this.persistPipelineResultsInTransaction(em, context, pipelineResult),
             );
