@@ -7,6 +7,9 @@
         "provider": "openai",
         "model": "gpt-6.2-sol"
     },
+    "logging": {
+        "destination": "./storyteller.log"
+    },
     "defaultLocale": "en",
     "promptDirectory": "./prompts"
 }
