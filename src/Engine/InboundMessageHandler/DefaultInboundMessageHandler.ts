@@ -49,7 +49,11 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         const messagesBehindBarrier: LoggedIOMessage[] = [];
 
         for (const message of messages) {
-            if (barrierAt !== undefined && message.createdAt.getTime() < barrierAt) {
+            if (
+                message.type === 'inbound' &&
+                barrierAt !== undefined &&
+                message.createdAt.getTime() < barrierAt
+            ) {
                 messagesBehindBarrier.push(message);
             } else {
                 acceptedMessages.push(message);
