@@ -175,6 +175,8 @@ describe('PipelineEngine', () => {
                 description: null,
                 genre: null,
                 narrativeStyle: null,
+                plannedStart: null,
+                plannedTarget: null,
                 currentChapterId: null,
                 storyBarrierAt: null,
             });
@@ -415,6 +417,8 @@ describe('PipelineEngine', () => {
                         description: null,
                         genre: null,
                         narrativeStyle: null,
+                        plannedStart: null,
+                        plannedTarget: null,
                         currentChapterId: null,
                         storyBarrierAt: expect.any(Date),
                     },
@@ -437,7 +441,9 @@ describe('PipelineEngine', () => {
             });
             const chapter = await createInDb(CHAPTER_TABLE, {
                 storyId: story.id,
+                number: 1,
                 name: 'Old chapter',
+                description: 'Old chapter description',
                 plannedStart: 'Old start',
                 plannedTarget: 'Old target',
             });
@@ -447,7 +453,12 @@ describe('PipelineEngine', () => {
                     run: () =>
                         Promise.resolve({
                             stopProcessing: false,
-                            storyChanges: { status: 'in-progress', currentChapterId: chapter.id },
+                            storyChanges: {
+                                status: 'in-progress',
+                                currentChapterId: chapter.id,
+                                plannedStart: 'The hero arrives at the village.',
+                                plannedTarget: 'The hero reaches the forest.',
+                            },
                             characters: [
                                 {
                                     id: character.id,
@@ -464,12 +475,16 @@ describe('PipelineEngine', () => {
                             chapters: [
                                 {
                                     id: chapter.id,
+                                    number: 1,
                                     name: 'Opening',
+                                    description: 'Meet the village residents.',
                                     plannedStart: 'Meet',
                                     plannedTarget: 'Depart',
                                 },
                                 {
+                                    number: 2,
                                     name: 'Journey',
+                                    description: 'Travel through the forest.',
                                     plannedStart: 'Depart',
                                     plannedTarget: 'Arrive',
                                 },
@@ -500,7 +515,9 @@ describe('PipelineEngine', () => {
                             chapters: [
                                 {
                                     id: chapter.id,
+                                    number: 1,
                                     name: 'Opening',
+                                    description: 'Meet the village residents.',
                                     plannedStart: 'Meet again',
                                     plannedTarget: 'Depart',
                                 },
@@ -524,6 +541,8 @@ describe('PipelineEngine', () => {
                     ...story,
                     status: 'in-progress',
                     currentChapterId: chapter.id,
+                    plannedStart: 'The hero arrives at the village.',
+                    plannedTarget: 'The hero reaches the forest.',
                     storyBarrierAt: expect.any(Date),
                 },
             ]);
@@ -554,14 +573,18 @@ describe('PipelineEngine', () => {
                 expect.arrayContaining([
                     {
                         ...chapter,
+                        number: 1,
                         name: 'Opening',
+                        description: 'Meet the village residents.',
                         plannedStart: 'Meet again',
                         plannedTarget: 'Depart',
                     },
                     {
                         id: expect.any(Number),
                         storyId: story.id,
+                        number: 2,
                         name: 'Journey',
+                        description: 'Travel through the forest.',
                         plannedStart: 'Depart',
                         plannedTarget: 'Arrive',
                     },
@@ -697,7 +720,8 @@ describe('PipelineEngine', () => {
                                 .every(({ status }) => status === 'success'),
                         ).toBe(true);
                         if (messages.some(({ content }) => content === 'First')) {
-                            expect(messages.map(({ content }) => content)).toEqual([
+                            // Internal messages can share a timestamp and arrive in either order.
+                            expect(messages.map(({ content }) => content).toSorted()).toEqual([
                                 'First',
                                 'Second',
                             ]);
@@ -813,7 +837,9 @@ describe('PipelineEngine', () => {
                                 ],
                                 chapters: [
                                     {
+                                        number: 1,
                                         name: 'Opening',
+                                        description: 'Meet the village residents.',
                                         plannedStart: 'Meet',
                                         plannedTarget: 'Depart',
                                     },
@@ -821,7 +847,9 @@ describe('PipelineEngine', () => {
                                         ? [
                                               {
                                                   id: -1,
+                                                  number: 2,
                                                   name: 'Missing',
+                                                  description: '',
                                                   plannedStart: '',
                                                   plannedTarget: '',
                                               },

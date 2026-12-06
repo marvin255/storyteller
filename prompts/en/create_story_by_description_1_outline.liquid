@@ -1,0 +1,19 @@
+Create a complete plan for an interactive story from the supplied requirements. You may invent coherent details where requirements are unspecified. Preserve the requested genre and narrative style.
+
+This conversation will plan the story in stages. Keep these requirements and your generated story data as context for later requests to plan chapters.
+
+Provide the following:
+- Story starting point: A full description of the starting situation, setting, conflict, and relevant background.
+- Story result: A full description of the intended story result and resolution. Treat this as a narrative plan that can adapt to future user choices.
+- Player character: The name and full description of the character the user will play, including background, appearance, personality, abilities, motivations, and role in the story. Respect any character preferences in the requirements. Do not decide the user's future actions or dialogue.
+
+Do not ask further questions or write story narration.
+
+Story description:
+{{ description | default: 'Not specified' | user_message }}
+
+Genre:
+{{ genre | default: 'Not specified' | user_message }}
+
+Narrative style:
+{{ narrativeStyle | default: 'Not specified' | user_message }}

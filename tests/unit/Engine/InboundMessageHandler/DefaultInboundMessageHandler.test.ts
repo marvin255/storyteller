@@ -38,6 +38,8 @@ const createStory = (storyBarrierAt: Date | null): Story => ({
     description: null,
     genre: null,
     narrativeStyle: null,
+    plannedStart: null,
+    plannedTarget: null,
     currentChapterId: null,
     storyBarrierAt,
 });

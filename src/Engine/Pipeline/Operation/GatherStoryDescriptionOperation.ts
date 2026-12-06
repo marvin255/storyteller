@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { LLMConversationMessage } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessage.js';
 import { LLMConversationMessageRepository } from '../../../Contracts/Domain/LLMConversationMessage/LLMConversationMessageRepository.js';
+import { InternalMessageCodes } from '../../../Contracts/Engine/InternalMessageCodes.js';
 import type {
     LLMChatConfigJson,
     LLMChatJson,
@@ -143,7 +144,7 @@ export class GatherStoryDescriptionOperation implements PipelineOperation {
             llmConversationMessages: newMessages.map((message) =>
                 this.createConversationMessage(message),
             ),
-            internalMessages: ['re-throw'],
+            internalMessages: [InternalMessageCodes.rerunPipeline],
         };
     }
 

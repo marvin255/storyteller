@@ -17,12 +17,16 @@ export class KyselyChapterRepository implements ChapterRepository {
         return this.db
             .insertInto(CHAPTER_TABLE)
             .values(
-                chapters.map(({ name, plannedStart, plannedTarget, storyId }) => ({
-                    name,
-                    plannedStart,
-                    plannedTarget,
-                    storyId,
-                })),
+                chapters.map(
+                    ({ number, name, description, plannedStart, plannedTarget, storyId }) => ({
+                        number,
+                        name,
+                        description,
+                        plannedStart,
+                        plannedTarget,
+                        storyId,
+                    }),
+                ),
             )
             .returningAll()
             .execute();
@@ -32,7 +36,9 @@ export class KyselyChapterRepository implements ChapterRepository {
         const result = await this.db
             .updateTable(CHAPTER_TABLE)
             .set({
+                number: chapter.number,
                 name: chapter.name,
+                description: chapter.description,
                 plannedStart: chapter.plannedStart,
                 plannedTarget: chapter.plannedTarget,
             })

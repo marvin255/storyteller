@@ -38,6 +38,8 @@ const createContext = (): PipelineOperationContext => ({
         description: null,
         genre: null,
         narrativeStyle: null,
+        plannedStart: null,
+        plannedTarget: null,
         currentChapterId: null,
         storyBarrierAt: null,
     },
