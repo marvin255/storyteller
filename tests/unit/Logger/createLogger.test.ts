@@ -46,7 +46,9 @@ describe('createLogger', () => {
             CompositeLogger,
         );
 
-        expect(pino.mock.calls).toStrictEqual([[options]]);
+        expect(pino.mock.calls).toStrictEqual([
+            [{ ...options, hooks: { streamWrite: expect.any(Function) } }],
+        ]);
         expect(destination).not.toHaveBeenCalled();
     });
 
@@ -59,14 +61,16 @@ describe('createLogger', () => {
         logger.info('File message', { storyId: 1 });
 
         expect(destination.mock.calls).toStrictEqual([[{ dest: './storyteller.log', sync: true }]]);
-        expect(pino.mock.calls).toStrictEqual([[{ level: 'debug' }, stream]]);
+        expect(pino.mock.calls).toStrictEqual([
+            [{ level: 'debug', hooks: { streamWrite: expect.any(Function) } }, stream],
+        ]);
         expect(delegate.info.mock.calls).toStrictEqual([[{ storyId: 1 }, 'File message']]);
     });
 
     test('uses stdout when the destination is empty', async () => {
         await createLogger({ ...config, logging: { destination: '' } });
 
-        expect(pino.mock.calls).toStrictEqual([[{}]]);
+        expect(pino.mock.calls).toStrictEqual([[{ hooks: { streamWrite: expect.any(Function) } }]]);
         expect(destination).not.toHaveBeenCalled();
     });
 

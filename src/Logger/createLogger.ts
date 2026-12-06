@@ -3,14 +3,12 @@ import pino from 'pino';
 import type { ApplicationConfig } from '../Contracts/Config/ApplicationConfig.js';
 import type { Logger } from '../Contracts/Logger/Logger.js';
 import { CompositeLogger } from './CompositeLogger.js';
+import { createPinoConfig } from './createPinoConfig.js';
 import { PinoLogger } from './PinoLogger.js';
 
 /** Factory function to create a Pino logger based on the provided configuration. */
 const createPinoLogger = (config: ApplicationConfig): Logger => {
-    let pinoConfig: pino.LoggerOptions = {};
-    if (config.logging?.minLevel) {
-        pinoConfig.level = config.logging.minLevel;
-    }
+    const pinoConfig = createPinoConfig(config);
     const destination = config.logging?.destination;
     const logger = destination
         ? pino(pinoConfig, pino.destination({ dest: destination, sync: true }))
