@@ -26,7 +26,52 @@ describe('KyselyChapterRepository', () => {
         description: 'Arrive at the port.',
         plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
         plannedTarget: 'Reach the destination. '.repeat(100),
+        isComplete: false,
         storyId,
+    });
+
+    describe('findFirstIncompleteChapter', () => {
+        test('returns the lowest numbered incomplete chapter belonging to the story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            await createInDb(CHAPTER_TABLE, { ...createChapter(story.id), number: 3 });
+            const firstIncomplete = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 2,
+                plannedStart: null,
+                plannedTarget: null,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toEqual(
+                firstIncomplete,
+            );
+        });
+
+        test('returns null when the story has no chapters', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toBeNull();
+        });
+
+        test('returns null when all chapters of the story are complete', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toBeNull();
+        });
     });
 
     describe('create', () => {
@@ -52,7 +97,7 @@ describe('KyselyChapterRepository', () => {
             const otherStory = await createStory();
             const chapters = [
                 createChapter(story.id),
-                { ...createChapter(otherStory.id), number: 2, name: 'Journey' },
+                { ...createChapter(otherStory.id), number: 2, name: 'Journey', isComplete: true },
             ];
             const original = chapters.map((chapter) => ({ ...chapter }));
             const repository = new KyselyChapterRepository(database());
@@ -97,6 +142,22 @@ describe('KyselyChapterRepository', () => {
     });
 
     describe('update', () => {
+        test('marks a completed chapter as incomplete', async () => {
+            const story = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            const chapter = { ...stored, isComplete: false };
+            const repository = new KyselyChapterRepository(database());
+
+            await repository.update(chapter);
+
+            await expect(selectFromDb(CHAPTER_TABLE, { id: stored.id })).resolves.toEqual([
+                chapter,
+            ]);
+        });
+
         test('clears planned endpoints', async () => {
             const story = await createStory();
             const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
@@ -121,6 +182,7 @@ describe('KyselyChapterRepository', () => {
                 description: 'Updated chapter description.',
                 plannedStart: 'Updated opening. '.repeat(100),
                 plannedTarget: 'Updated outcome. '.repeat(100),
+                isComplete: true,
             };
             const original = { ...chapter };
             const repository = new KyselyChapterRepository(database());

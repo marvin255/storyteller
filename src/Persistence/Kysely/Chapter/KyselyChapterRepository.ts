@@ -9,6 +9,19 @@ import { CHAPTER_TABLE } from './KyselyChapter.js';
 export class KyselyChapterRepository implements ChapterRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
+    async findFirstIncompleteChapter(storyId: Chapter['storyId']): Promise<Chapter | null> {
+        const chapter = await this.db
+            .selectFrom(CHAPTER_TABLE)
+            .selectAll()
+            .where('storyId', '=', storyId)
+            .where('isComplete', '=', false)
+            .orderBy('number', 'asc')
+            .limit(1)
+            .executeTakeFirst();
+
+        return chapter ?? null;
+    }
+
     async create(chapters: Omit<Chapter, 'id'>[]): Promise<Chapter[]> {
         if (chapters.length === 0) {
             return [];
@@ -18,12 +31,21 @@ export class KyselyChapterRepository implements ChapterRepository {
             .insertInto(CHAPTER_TABLE)
             .values(
                 chapters.map(
-                    ({ number, name, description, plannedStart, plannedTarget, storyId }) => ({
+                    ({
                         number,
                         name,
                         description,
                         plannedStart,
                         plannedTarget,
+                        isComplete,
+                        storyId,
+                    }) => ({
+                        number,
+                        name,
+                        description,
+                        plannedStart,
+                        plannedTarget,
+                        isComplete,
                         storyId,
                     }),
                 ),
@@ -41,6 +63,7 @@ export class KyselyChapterRepository implements ChapterRepository {
                 description: chapter.description,
                 plannedStart: chapter.plannedStart,
                 plannedTarget: chapter.plannedTarget,
+                isComplete: chapter.isComplete,
             })
             .where('id', '=', chapter.id)
             .executeTakeFirst();

@@ -193,6 +193,7 @@ describe('CreateStoryByDescriptionOperation', () => {
                         description: 'Find a route to the lost city.',
                         plannedStart: h.firstChapter.plannedStart,
                         plannedTarget: h.firstChapter.plannedTarget,
+                        isComplete: false,
                     },
                     {
                         number: 2,
@@ -200,6 +201,7 @@ describe('CreateStoryByDescriptionOperation', () => {
                         description: 'Follow the route and discover the city.',
                         plannedStart: h.secondChapter.plannedStart,
                         plannedTarget: h.secondChapter.plannedTarget,
+                        isComplete: false,
                     },
                 ],
                 llmConversationMessages: expect.any(Array),

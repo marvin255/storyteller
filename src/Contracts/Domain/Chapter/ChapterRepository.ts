@@ -3,6 +3,9 @@ import type { Chapter } from './Chapter.js';
 
 /** Stores story chapters. */
 export interface ChapterRepository {
+    /** Finds the incomplete chapter with the lowest number for a story, or null. */
+    findFirstIncompleteChapter(storyId: Chapter['storyId']): Promise<Chapter | null>;
+
     /** Creates chapters in bulk and returns them with their generated IDs. */
     create(chapters: Omit<Chapter, 'id'>[]): Promise<Chapter[]>;
 

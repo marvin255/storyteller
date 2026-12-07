@@ -58,6 +58,7 @@ const createResult = (): PipelineResult => ({
             description: 'Arrive at the port.',
             plannedStart: 'At sea.',
             plannedTarget: 'Reach shore.',
+            isComplete: false,
             storyId: 42,
         },
     ]),
@@ -127,6 +128,7 @@ describe('addOperationResultToPipelineResult', () => {
                     description: 'Travel through the forest.',
                     plannedStart: 'At shore.',
                     plannedTarget: 'Find a path.',
+                    isComplete: false,
                 },
             ],
         });
@@ -184,6 +186,7 @@ describe('addOperationResultToPipelineResult', () => {
                     description: 'Travel through the forest.',
                     plannedStart: 'At shore.',
                     plannedTarget: 'Find a path.',
+                    isComplete: false,
                     storyId: 42,
                 },
             ],
