@@ -2,9 +2,12 @@ import type { LoggedIOMessage } from '../../Contracts/Domain/LoggedIOMessage/Log
 import type { Id } from '../../Contracts/Shared/Id.js';
 import type { Locale } from '../../Contracts/Shared/Locale.js';
 
-/** Valid stored messages, their context, and the first available locale. */
+/** Pending stored inbound and internal messages, their context, and first available locale. */
 export interface InboundMessageHandlerResponse {
+    /** Pending inbound messages to partition by the story barrier. */
     readonly messages: readonly Readonly<LoggedIOMessage>[];
+    /** Pending internal messages passed directly to pipeline operations. */
+    readonly messagesInternal: readonly Readonly<LoggedIOMessage>[];
     readonly contextId: Id | undefined;
     readonly locale: Locale | undefined;
 }

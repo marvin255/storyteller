@@ -44,6 +44,7 @@ const createContext = (): PipelineOperationContext => ({
         storyBarrierAt: null,
     },
     messages: [createMessage('A horror story at sea.')],
+    messagesInternal: [],
     messagesBehindBarrier: [],
     locale: createLocale('en'),
     logger: createTestLogger(),

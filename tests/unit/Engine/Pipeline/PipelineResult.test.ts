@@ -66,6 +66,7 @@ const createResult = (): PipelineResult => ({
 const createOperationContext = (result: PipelineResult): PipelineOperationContext => ({
     story: result.updatedStory,
     messages: [],
+    messagesInternal: [],
     messagesBehindBarrier: [],
     locale: createLocale('cs-CZ'),
     logger: createTestLogger(),

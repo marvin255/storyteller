@@ -9,10 +9,10 @@ export interface InboundMessageHandler {
     /** Returns a new handler using the given entity manager without changing this handler. */
     withEntityManager(entityManager: EntityManager): Readonly<InboundMessageHandler>;
 
-    /** Returns valid stored messages after persisting validation failures. */
+    /** Returns pending stored messages separated into inbound and internal batches. */
     handle(message: IOMessageInbound | IOMessageInbound[]): Promise<InboundMessageHandlerResponse>;
 
-    /** Places only inbound messages created strictly before the story barrier behind it. */
+    /** Places messages created strictly before the story barrier behind it. */
     applyStoryBarrier(
         story: Story,
         messages: LoggedIOMessage[],

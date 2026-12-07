@@ -702,36 +702,44 @@ describe('PipelineEngine', () => {
             await createInDb(STORY_TABLE, { contextId, status: 'in-progress' });
             const engine = createEngine([
                 {
-                    run: async ({ story, messages, locale }) => {
+                    run: async ({
+                        story,
+                        messages,
+                        messagesInternal,
+                        messagesBehindBarrier,
+                        locale,
+                    }) => {
                         const [saved] = await selectFromDb(STORY_TABLE, { id: story.id });
                         expect(saved?.status).toBe(story.status);
                         expect(locale).toBe('cs');
-                        if (messages.some(({ type }) => type === 'inbound')) {
+                        if (messages.length > 0) {
+                            expect(messagesInternal).toEqual([]);
                             return {
                                 stopProcessing: true,
                                 outboundMessages: [{ content: 'Started' }],
                                 internalMessages: ['First', 'Second'],
                             };
                         }
+                        expect(messages).toEqual([]);
+                        expect(messagesBehindBarrier).toEqual([]);
                         const logs = await selectMessages();
                         expect(
                             logs
                                 .filter(({ type }) => type === 'outbound')
                                 .every(({ status }) => status === 'success'),
                         ).toBe(true);
-                        if (messages.some(({ content }) => content === 'First')) {
+                        if (messagesInternal.some(({ content }) => content === 'First')) {
                             // Internal messages can share a timestamp and arrive in either order.
-                            expect(messages.map(({ content }) => content).toSorted()).toEqual([
-                                'First',
-                                'Second',
-                            ]);
+                            expect(
+                                messagesInternal.map(({ content }) => content).toSorted(),
+                            ).toEqual(['First', 'Second']);
                             return { stopProcessing: false, internalMessages: ['Follow-up'] };
                         }
                         return {
                             stopProcessing: false,
                             outboundMessages: [
                                 {
-                                    content: `${story.status}: ${messages.map(({ content }) => content).join(', ')}`,
+                                    content: `${story.status}: ${messagesInternal.map(({ content }) => content).join(', ')}`,
                                 },
                             ],
                         };
@@ -810,6 +818,7 @@ describe('PipelineEngine', () => {
                 });
                 const accepted = createMessage();
                 const behind = createMessage({ createdAt: new Date('2026-01-01T00:00:00Z') });
+                const internal = createMessage({ type: 'internal', content: 'Internal input' });
                 const engine = createEngine([
                     {
                         run: () =>
@@ -876,7 +885,7 @@ describe('PipelineEngine', () => {
                     },
                 ]);
 
-                await expect(engine.handle([accepted, behind])).rejects.toThrow(
+                await expect(engine.handle([accepted, behind, internal])).rejects.toThrow(
                     entity === 'conversation' || entity === 'outbound message'
                         ? 'invalid byte sequence'
                         : 'with ID -1 not found',
@@ -884,7 +893,7 @@ describe('PipelineEngine', () => {
 
                 await expect(selectFromDb(STORY_TABLE, { contextId })).resolves.toEqual([story]);
                 const messages = await selectMessages();
-                expect(messages).toHaveLength(2);
+                expect(messages).toHaveLength(3);
                 expect(
                     messages.every(
                         ({ status, statusReason, storyId }) =>
