@@ -142,14 +142,14 @@ describe('DefaultInboundMessageHandler', () => {
         );
 
         test.each(['internal', 'outbound'] as const)(
-            'accepts %s messages created before the barrier in a mixed batch',
+            'applies the barrier to %s messages without a type bypass',
             async (type) => {
                 const h = createHarness();
                 const barrierAt = new Date('2026-01-02T00:00:00Z');
                 const story = createStory(barrierAt);
                 const delayed = createLog(createMessage('delayed'));
-                const bypassed: LoggedIOMessage = {
-                    ...createLog(createMessage('bypassed'), 2),
+                const oldMessage: LoggedIOMessage = {
+                    ...createLog(createMessage('oldMessage'), 2),
                     type,
                 };
                 const atBarrier = createLog(
@@ -158,10 +158,10 @@ describe('DefaultInboundMessageHandler', () => {
                 );
 
                 await expect(
-                    h.handler.applyStoryBarrier(story, [delayed, bypassed, atBarrier]),
+                    h.handler.applyStoryBarrier(story, [delayed, oldMessage, atBarrier]),
                 ).resolves.toEqual({
-                    messages: [bypassed, atBarrier],
-                    messagesBehindBarrier: [delayed],
+                    messages: [atBarrier],
+                    messagesBehindBarrier: [delayed, oldMessage],
                 });
             },
         );
@@ -358,6 +358,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(handler.handle(message)).resolves.toEqual({
                 messages: [replacementLog],
+                messagesInternal: [],
                 contextId: message.contextId,
                 locale: message.locale,
             });
@@ -370,6 +371,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(original.handler.handle(message)).resolves.toEqual({
                 messages: [originalLog],
+                messagesInternal: [],
                 contextId: message.contextId,
                 locale: message.locale,
             });
@@ -382,6 +384,33 @@ describe('DefaultInboundMessageHandler', () => {
     });
 
     describe('handle', () => {
+        test('separates interleaved pending messages by type and preserves their stored order', async () => {
+            const h = createHarness();
+            const internal = { ...createMessage('internal'), type: 'internal' } as const;
+            const inbound = createMessage('inbound');
+            const first = { ...createLog(internal), locale: null };
+            const second = createLog(inbound, 2);
+            const third = createLog({ ...internal, messageContextId: createId('next') }, 3);
+            const processed = (['success', 'invalid', 'fail'] as const).map((status, index) => ({
+                ...createLog(internal, index + 4),
+                status,
+                contextId: createId('processed-context'),
+                locale: createLocale('de'),
+            }));
+            h.validate.mockResolvedValue({
+                validItems: [valid(internal), valid(inbound)],
+                invalidItems: [],
+            });
+            h.repository.persistInbound.mockResolvedValue([...processed, first, second, third]);
+
+            await expect(h.handler.handle([internal, inbound])).resolves.toEqual({
+                messages: [second],
+                messagesInternal: [first, third],
+                contextId: first.contextId,
+                locale: second.locale,
+            });
+        });
+
         test.each(['callback', 'object'] as const)(
             'waits for %s validation before requesting a repository or persisting messages',
             async (kind) => {
@@ -402,6 +431,7 @@ describe('DefaultInboundMessageHandler', () => {
                 pending.resolve({ validItems: [valid(message)], invalidItems: [] });
                 await expect(handling).resolves.toEqual({
                     messages: [stored],
+                    messagesInternal: [],
                     contextId: message.contextId,
                     locale: message.locale,
                 });
@@ -437,6 +467,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(h.handler.handle(input)).resolves.toEqual({
                 messages,
+                messagesInternal: [],
                 contextId: input[0]?.contextId,
                 locale: expected,
             });
@@ -471,7 +502,8 @@ describe('DefaultInboundMessageHandler', () => {
                 });
 
                 await expect(h.handler.handle(input)).resolves.toEqual({
-                    messages: stored,
+                    messages: stored.filter((message) => message.type === 'inbound'),
+                    messagesInternal: stored.filter((message) => message.type === 'internal'),
                     contextId: first.contextId,
                     locale: first.locale,
                 });
@@ -505,6 +537,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(h.handler.handle(input)).resolves.toEqual({
                 messages: [secondLog, firstLog],
+                messagesInternal: [],
                 contextId: second.contextId,
                 locale: second.locale,
             });
@@ -544,6 +577,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(h.handler.handle(input)).resolves.toEqual({
                 messages: [firstPending, secondPending],
+                messagesInternal: [],
                 contextId: firstPending.contextId,
                 locale: secondPending.locale,
             });
@@ -562,6 +596,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(h.handler.handle([message, { ...message }])).resolves.toEqual({
                 messages: [stored],
+                messagesInternal: [],
                 contextId: message.contextId,
                 locale: message.locale,
             });
@@ -581,6 +616,7 @@ describe('DefaultInboundMessageHandler', () => {
 
                 await expect(h.handler.handle(empty ? [] : message)).resolves.toEqual({
                     messages: [],
+                    messagesInternal: [],
                     contextId: undefined,
                     locale: undefined,
                 });
@@ -599,6 +635,7 @@ describe('DefaultInboundMessageHandler', () => {
 
                 await expect(h.handler.handle(message)).resolves.toEqual({
                     messages: [],
+                    messagesInternal: [],
                     contextId: undefined,
                     locale: undefined,
                 });
@@ -623,6 +660,7 @@ describe('DefaultInboundMessageHandler', () => {
 
             await expect(handler.handle(message)).resolves.toEqual({
                 messages: [stored],
+                messagesInternal: [],
                 contextId: message.contextId,
                 locale: message.locale,
             });

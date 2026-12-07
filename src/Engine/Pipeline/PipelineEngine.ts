@@ -47,11 +47,14 @@ export class PipelineEngine implements Engine {
     async handle(message: IOMessageInbound | IOMessageInbound[]): Promise<void> {
         let logger = this.logger.child({ source: 'PipelineEngine', runId: createRandomId() });
 
-        const { messages, contextId, locale } = await this.handleIncomingMessages(message, logger);
+        const { messages, messagesInternal, contextId, locale } = await this.handleIncomingMessages(
+            message,
+            logger,
+        );
 
         logger = logger.child({ contextId, locale });
 
-        if (messages.length === 0) {
+        if (messages.length === 0 && messagesInternal.length === 0) {
             logger.warn('No messages found to process', { message });
             return;
         }
@@ -68,6 +71,7 @@ export class PipelineEngine implements Engine {
         const pipelineContext: PipelineOperationContext = {
             story,
             ...barrierResult,
+            messagesInternal,
             logger,
             locale,
         };
@@ -162,6 +166,7 @@ export class PipelineEngine implements Engine {
 
         const loggerContext = {
             story: operationContext.story,
+            messagesInternal: operationContext.messagesInternal,
             messages: operationContext.messages,
             messagesBehindBarrier: operationContext.messagesBehindBarrier,
             locale: operationContext.locale,
@@ -223,6 +228,9 @@ export class PipelineEngine implements Engine {
         await storyRepo.update(updatedStory);
 
         const inboundMessageHandler = this.inboundMessageHandler.withEntityManager(entityManager);
+        await inboundMessageHandler.markMessagesSuccessful([...context.messagesInternal], {
+            storyId,
+        });
         await inboundMessageHandler.markMessagesSuccessful([...context.messages], { storyId });
         await inboundMessageHandler.markMessagesBehindBarrier([...context.messagesBehindBarrier], {
             storyId,

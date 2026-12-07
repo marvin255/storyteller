@@ -33,6 +33,7 @@ const createContext = (): PipelineOperationContext => ({
         storyBarrierAt: null,
     },
     messages: [],
+    messagesInternal: [],
     messagesBehindBarrier: [],
     locale: createLocale('en'),
     logger: createTestLogger(),
@@ -77,7 +78,8 @@ const createHarness = () => {
     const entityManager = createTestEntityManager(LLMConversationMessageRepository, repository);
     const createPrompt = jest.fn<PromptFactory['createPrompt']>().mockImplementation((code, data) =>
         Promise.resolve({
-            text: typeof data.chapterName === 'string' ? `${code}: ${data.chapterName}` : code,
+            text:
+                typeof data['chapterName'] === 'string' ? `${code}: ${data['chapterName']}` : code,
         }),
     );
     const generateText = jest.fn<LLMClient['generateText']>();

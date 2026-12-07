@@ -31,7 +31,8 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         const pendingMessages = storedMessages.filter((msg) => msg.status === 'pending');
 
         return {
-            messages: pendingMessages,
+            messages: pendingMessages.filter((msg) => msg.type === 'inbound'),
+            messagesInternal: pendingMessages.filter((msg) => msg.type === 'internal'),
             contextId: pendingMessages[0]?.contextId,
             locale: pendingMessages.find((message) => message.locale != null)?.locale ?? undefined,
         };
@@ -49,11 +50,7 @@ export class DefaultInboundMessageHandler implements InboundMessageHandler {
         const messagesBehindBarrier: LoggedIOMessage[] = [];
 
         for (const message of messages) {
-            if (
-                message.type === 'inbound' &&
-                barrierAt !== undefined &&
-                message.createdAt.getTime() < barrierAt
-            ) {
+            if (barrierAt !== undefined && message.createdAt.getTime() < barrierAt) {
                 messagesBehindBarrier.push(message);
             } else {
                 acceptedMessages.push(message);
