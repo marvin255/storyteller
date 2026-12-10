@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
+import type { Story } from '../../../../src/Contracts/Domain/Story/Story.js';
 import { createId } from '../../../../src/Contracts/Shared/Id.js';
 import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import type { PipelineOperationContext } from '../../../../src/Engine/Pipeline/PipelineOperationContext.js';
@@ -11,8 +12,8 @@ import {
 } from '../../../../src/Engine/Pipeline/PipelineResult.js';
 import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
 
-const createResult = (): PipelineResult => ({
-    updatedStory: Object.freeze({
+const createStory = (): Readonly<Story> =>
+    Object.freeze({
         id: 42,
         contextId: createId('context-one'),
         status: 'new',
@@ -23,7 +24,10 @@ const createResult = (): PipelineResult => ({
         plannedTarget: null,
         currentChapterId: null,
         storyBarrierAt: null,
-    }),
+    });
+
+const createResult = (): PipelineResult => ({
+    updatedStory: Object.freeze({ description: 'Earlier description' }),
     outboundMessages: Object.freeze([
         { content: 'Earlier reply', contextId: createId('context-one') },
     ]),
@@ -65,7 +69,7 @@ const createResult = (): PipelineResult => ({
 });
 
 const createOperationContext = (result: PipelineResult): PipelineOperationContext => ({
-    story: result.updatedStory,
+    story: { ...createStory(), ...result.updatedStory },
     messages: [],
     messagesInternal: [],
     messagesBehindBarrier: [],
@@ -74,14 +78,12 @@ const createOperationContext = (result: PipelineResult): PipelineOperationContex
 });
 
 describe('createPipelineResult', () => {
-    test('creates independent empty results for the story', () => {
-        const story = createResult().updatedStory;
-
-        const result = createPipelineResult(story);
-        const other = createPipelineResult(story);
+    test('creates independent empty results', () => {
+        const result = createPipelineResult();
+        const other = createPipelineResult();
 
         expect(result).toEqual({
-            updatedStory: story,
+            updatedStory: {},
             outboundMessages: [],
             internalMessages: [],
             llmConversationMessages: [],
@@ -89,7 +91,6 @@ describe('createPipelineResult', () => {
             places: [],
             chapters: [],
         });
-        expect(result.updatedStory).not.toBe(story);
         expect(result).not.toBe(other);
         expect(result.updatedStory).not.toBe(other.updatedStory);
         expect(result.outboundMessages).not.toBe(other.outboundMessages);
@@ -102,6 +103,25 @@ describe('createPipelineResult', () => {
 });
 
 describe('addOperationResultToPipelineResult', () => {
+    test('keeps the story patch empty when operations return no story changes', () => {
+        const context = createOperationContext(createPipelineResult());
+        const first = addOperationResultToPipelineResult(
+            createPipelineResult(),
+            { stopProcessing: false, outboundMessages: [{ content: 'Reply' }] },
+            context,
+        );
+        const result = addOperationResultToPipelineResult(
+            first,
+            { stopProcessing: false, storyChanges: {} },
+            context,
+        );
+
+        expect(result.updatedStory).toEqual({});
+        expect(result.outboundMessages).toEqual([
+            { content: 'Reply', contextId: context.story.contextId },
+        ]);
+    });
+
     test('merges all changes in order into a new result without changing either input', () => {
         const previous = Object.freeze(createResult());
         const internalMessages = Object.freeze(['Next internal message', '']);
@@ -148,7 +168,7 @@ describe('addOperationResultToPipelineResult', () => {
                     messageContextId: expect.stringMatching(
                         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
                     ),
-                    contextId: previous.updatedStory.contextId,
+                    contextId: context.story.contextId,
                     userId: createId('internal'),
                     content,
                     locale: context.locale,

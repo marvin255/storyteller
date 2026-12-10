@@ -126,12 +126,12 @@ export class PipelineEngine implements Engine {
 
     /** Runs operations in order and collects their changes. */
     private async runPipeline(context: PipelineOperationContext): Promise<PipelineResult> {
-        let pipelineResult = createPipelineResult(context.story);
+        let pipelineResult = createPipelineResult();
 
         for (const operation of this.operations) {
             const operationContext: PipelineOperationContext = {
                 ...context,
-                story: pipelineResult.updatedStory,
+                story: { ...context.story, ...pipelineResult.updatedStory },
             };
             const operationResult = await this.runPipelineOperation(operation, operationContext);
 
@@ -222,10 +222,12 @@ export class PipelineEngine implements Engine {
             places,
             chapters,
         } = pipelineResult;
-        const storyId = updatedStory.id;
+        const storyId = context.story.id;
 
-        const storyRepo = await entityManager.getRepository(StoryRepository);
-        await storyRepo.update(updatedStory);
+        if (Object.keys(updatedStory).length > 0) {
+            const storyRepo = await entityManager.getRepository(StoryRepository);
+            await storyRepo.update({ ...context.story, ...updatedStory });
+        }
 
         const inboundMessageHandler = this.inboundMessageHandler.withEntityManager(entityManager);
         await inboundMessageHandler.markMessagesSuccessful([...context.messagesInternal], {
