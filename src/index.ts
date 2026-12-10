@@ -2,6 +2,7 @@ import { getApplicationConfig } from './Config/getApplicationConfig.js';
 import { DefaultInboundMessageHandler } from './Engine/InboundMessageHandler/DefaultInboundMessageHandler.js';
 import { CreateStoryByDescriptionOperation } from './Engine/Pipeline/Operation/CreateStoryByDescriptionOperation.js';
 import { GatherStoryDescriptionOperation } from './Engine/Pipeline/Operation/GatherStoryDescriptionOperation.js';
+import { RunStoryChapterOperation } from './Engine/Pipeline/Operation/RunStoryChapterOperation.js';
 import { SelectStoryChapterOperation } from './Engine/Pipeline/Operation/SelectStoryChapterOperation.js';
 import { PipelineEngine } from './Engine/Pipeline/PipelineEngine.js';
 import { ValidatorComposite } from './Engine/Validator/ValidatorComposite.js';
@@ -45,10 +46,16 @@ const selectChapterOperation = new SelectStoryChapterOperation(
     promptFactory,
     entityManager,
 );
+const runChapterOperation = new RunStoryChapterOperation(
+    client,
+    createLLMChatJson,
+    promptFactory,
+    entityManager,
+);
 
 const channel = new IOChannelConsole();
 const engine = new PipelineEngine(
-    [gatherDescriptionOperation, createStoryOperation, selectChapterOperation],
+    [gatherDescriptionOperation, createStoryOperation, selectChapterOperation, runChapterOperation],
     entityManager,
     inboundMessageHandler,
     channel,

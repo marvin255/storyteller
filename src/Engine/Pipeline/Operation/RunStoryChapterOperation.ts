@@ -57,7 +57,11 @@ export class RunStoryChapterOperation implements PipelineOperation {
 
     /** Handles the user's turn in the current chapter and reports its progress. */
     async run(context: PipelineOperationContext): Promise<PipelineOperationResult> {
-        if (context.story.status !== 'in-progress' || context.story.currentChapterId == null) {
+        if (
+            context.story.status !== 'in-progress' ||
+            context.story.currentChapterId == null ||
+            context.messages.length === 0
+        ) {
             return { stopProcessing: false };
         }
 

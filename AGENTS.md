@@ -93,6 +93,7 @@
 - Shared test helpers live in `tests/helper/`.
 - Do not create tests of any kind for migrations (`src/Migrates/*.ts`).
 - Do not create tests of any kind for prompts (`prompts/*.liquid`).
+- Do not create tests for entry points (`src/index.ts`, `src/migrate.ts`).
 - For Kysely repositories (`src/Persistence/Kysely/**/*Repository.ts`), create integration tests only; do not create unit tests.
 - Use `useTestDatabase()` for per-test rollback. Repositories owning transactions need committed fixtures, scoped cleanup, and connection disposal.
 - Reuse `tests/helper/` utilities: `createInsertHelper`, `createSelectHelper`, `createDeleteHelper`, and `createTestLogger`.

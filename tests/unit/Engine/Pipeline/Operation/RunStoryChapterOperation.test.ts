@@ -40,7 +40,21 @@ const createHarness = () => {
             currentChapterId: chapter.id,
             storyBarrierAt: null,
         },
-        messages: [],
+        messages: [
+            {
+                id: 3,
+                messageContextId: createId('message-three'),
+                contextId: createId('context-one'),
+                userId: createId('user-one'),
+                storyId: chapter.storyId,
+                type: 'inbound',
+                content: 'I leave the building.',
+                locale: createLocale('en'),
+                status: 'pending',
+                statusReason: null,
+                createdAt: new Date('2026-01-01T00:00:02Z'),
+            },
+        ],
         messagesInternal: [],
         messagesBehindBarrier: [],
         locale: createLocale('en'),
@@ -151,6 +165,34 @@ describe('RunStoryChapterOperation', () => {
             expect(h.llmChatProvider).not.toHaveBeenCalled();
         });
 
+        test.each(['none', 'internal rerun', 'behind the barrier'])(
+            'waits for user input when the only messages are %s',
+            async (source) => {
+                const h = createHarness();
+                const context: PipelineOperationContext = {
+                    ...h.context,
+                    messages: [],
+                    messagesInternal:
+                        source === 'internal rerun'
+                            ? h.context.messages.map((message) => ({
+                                  ...message,
+                                  type: 'internal',
+                                  content: InternalMessageCodes.rerunPipeline,
+                              }))
+                            : [],
+                    messagesBehindBarrier:
+                        source === 'behind the barrier' ? h.context.messages : [],
+                };
+
+                await expect(h.operation.run(context)).resolves.toEqual({ stopProcessing: false });
+
+                expect(h.entityManager.getRepositoryRequests()).toEqual([]);
+                expect(h.createPrompt).not.toHaveBeenCalled();
+                expect(h.llmChatProvider).not.toHaveBeenCalled();
+                expect(h.generateJson).not.toHaveBeenCalled();
+            },
+        );
+
         test.each([
             [false, 'You step outside. Where do you go?'],
             [true, 'You escape the building.'],
@@ -181,24 +223,7 @@ describe('RunStoryChapterOperation', () => {
                     },
                 ];
                 h.getMessagesByStoryAndType.mockResolvedValue(history);
-                const context: PipelineOperationContext = {
-                    ...h.context,
-                    messages: [
-                        {
-                            id: 3,
-                            messageContextId: createId('message-three'),
-                            contextId: h.context.story.contextId,
-                            userId: createId('user-one'),
-                            storyId: h.context.story.id,
-                            type: 'inbound',
-                            content: 'I leave the building.',
-                            locale: createLocale('en'),
-                            status: 'pending',
-                            statusReason: null,
-                            createdAt: new Date('2026-01-01T00:00:02Z'),
-                        },
-                    ],
-                };
+                const context = h.context;
                 const snapshot = globalThis.structuredClone({
                     story: context.story,
                     chapter: h.chapter,
