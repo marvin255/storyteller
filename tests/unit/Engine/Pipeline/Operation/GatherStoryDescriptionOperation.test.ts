@@ -55,7 +55,9 @@ const createReply = (isCompleted: boolean) => ({
     description: 'A pirate crew encounters a ghost ship.',
     genre: 'horror',
     narrativeStyle: 'First person, told by a pirate who participates in the story.',
-    message: isCompleted ? 'Ready to begin your story.' : 'Who should be the main character?',
+    message: isCompleted
+        ? 'I am generating your story. This may take some time. I will welcome you when it is ready.'
+        : 'Who should be the main character?',
 });
 
 const createHarness = (isCompleted = false) => {
