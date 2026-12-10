@@ -217,6 +217,7 @@ describe('CreateStoryByDescriptionOperation', () => {
                         description: 'Find a route to the lost city.',
                         plannedStart: h.firstChapter.plannedStart,
                         plannedTarget: h.firstChapter.plannedTarget,
+                        actionsLog: null,
                         isComplete: false,
                     },
                     {
@@ -225,6 +226,7 @@ describe('CreateStoryByDescriptionOperation', () => {
                         description: 'Follow the route and discover the city.',
                         plannedStart: h.secondChapter.plannedStart,
                         plannedTarget: h.secondChapter.plannedTarget,
+                        actionsLog: null,
                         isComplete: false,
                     },
                 ],

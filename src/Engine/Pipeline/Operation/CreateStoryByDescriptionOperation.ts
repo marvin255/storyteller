@@ -213,6 +213,7 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
                 description: chapter.description,
                 plannedStart: details.plannedStart,
                 plannedTarget: details.plannedTarget,
+                actionsLog: null,
                 isComplete: false,
             });
             for (const character of details.characters) {

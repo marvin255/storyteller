@@ -45,6 +45,7 @@ const createHarness = (number = 1) => {
         description: 'Find a route to the lost city.',
         plannedStart: 'Ada arrives at the harbor.',
         plannedTarget: 'Ada leaves the harbor with a map.',
+        actionsLog: null,
         isComplete: false,
     };
     const chapters = {

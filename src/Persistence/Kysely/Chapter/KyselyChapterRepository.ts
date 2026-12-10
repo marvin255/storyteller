@@ -61,6 +61,7 @@ export class KyselyChapterRepository implements ChapterRepository {
                         description,
                         plannedStart,
                         plannedTarget,
+                        actionsLog,
                         isComplete,
                         storyId,
                     }) => ({
@@ -69,6 +70,7 @@ export class KyselyChapterRepository implements ChapterRepository {
                         description,
                         plannedStart,
                         plannedTarget,
+                        actionsLog,
                         isComplete,
                         storyId,
                     }),
@@ -87,6 +89,7 @@ export class KyselyChapterRepository implements ChapterRepository {
                 description: chapter.description,
                 plannedStart: chapter.plannedStart,
                 plannedTarget: chapter.plannedTarget,
+                actionsLog: chapter.actionsLog,
                 isComplete: chapter.isComplete,
             })
             .where('id', '=', chapter.id)

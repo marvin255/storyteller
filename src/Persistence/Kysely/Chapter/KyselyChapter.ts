@@ -9,6 +9,7 @@ export interface ChapterTable {
     description: string;
     plannedStart: string | null;
     plannedTarget: string | null;
+    actionsLog: string | null;
     isComplete: Generated<boolean>;
     storyId: number;
 }

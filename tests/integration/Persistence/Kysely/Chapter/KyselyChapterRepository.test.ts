@@ -26,6 +26,7 @@ describe('KyselyChapterRepository', () => {
         description: 'Arrive at the port.',
         plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
         plannedTarget: 'Reach the destination. '.repeat(100),
+        actionsLog: 'User arrived at the port.\nUživatel našel mapu.\n'.repeat(100),
         isComplete: false,
         storyId,
     });
@@ -42,6 +43,7 @@ describe('KyselyChapterRepository', () => {
                     isComplete,
                     plannedStart: null,
                     plannedTarget: null,
+                    actionsLog: null,
                 });
                 const repository = new KyselyChapterRepository(database());
 
@@ -167,12 +169,13 @@ describe('KyselyChapterRepository', () => {
     });
 
     describe('create', () => {
-        test('stores a chapter without planned endpoints', async () => {
+        test('stores a chapter without planned endpoints or an actions log', async () => {
             const story = await createStory();
             const chapter = {
                 ...createChapter(story.id),
                 plannedStart: null,
                 plannedTarget: null,
+                actionsLog: null,
             };
             const repository = new KyselyChapterRepository(database());
 
@@ -250,10 +253,15 @@ describe('KyselyChapterRepository', () => {
             ]);
         });
 
-        test('clears planned endpoints', async () => {
+        test('clears planned endpoints and the actions log', async () => {
             const story = await createStory();
             const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
-            const chapter = { ...stored, plannedStart: null, plannedTarget: null };
+            const chapter = {
+                ...stored,
+                plannedStart: null,
+                plannedTarget: null,
+                actionsLog: null,
+            };
             const repository = new KyselyChapterRepository(database());
 
             await repository.update(chapter);
@@ -274,6 +282,7 @@ describe('KyselyChapterRepository', () => {
                 description: 'Updated chapter description.',
                 plannedStart: 'Updated opening. '.repeat(100),
                 plannedTarget: 'Updated outcome. '.repeat(100),
+                actionsLog: 'User left the port.\nUser reached the destination.',
                 isComplete: true,
             };
             const original = { ...chapter };
