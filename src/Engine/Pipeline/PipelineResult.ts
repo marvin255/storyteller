@@ -11,7 +11,7 @@ import type { PipelineOperationResult } from './PipelineOperationResult.js';
 
 /** Accumulated story changes, messages, and entities produced by the pipeline. */
 export interface PipelineResult {
-    readonly updatedStory: Readonly<Story>;
+    readonly updatedStory: Readonly<Partial<Story>>;
     readonly outboundMessages: readonly Readonly<Omit<IOMessageOutbound, 'messageLocalId'>>[];
     readonly internalMessages: readonly Readonly<IOMessageInbound & { type: 'internal' }>[];
     readonly llmConversationMessages: readonly Readonly<Omit<LLMConversationMessage, 'id'>>[];
@@ -20,10 +20,10 @@ export interface PipelineResult {
     readonly chapters: readonly Readonly<Omit<Chapter, 'id'> | Chapter>[];
 }
 
-/** Creates an empty pipeline result for the story without changing the original story. */
-export function createPipelineResult(story: Readonly<Story>): Readonly<PipelineResult> {
+/** Creates an empty pipeline result. */
+export function createPipelineResult(): Readonly<PipelineResult> {
     return {
-        updatedStory: { ...story },
+        updatedStory: {},
         outboundMessages: [],
         internalMessages: [],
         llmConversationMessages: [],
@@ -39,10 +39,10 @@ export function addOperationResultToPipelineResult(
     operationResult: PipelineOperationResult,
     operationContext: PipelineOperationContext,
 ): Readonly<PipelineResult> {
-    const story = pipelineResult.updatedStory;
+    const story = operationContext.story;
 
     return {
-        updatedStory: { ...story, ...operationResult.storyChanges },
+        updatedStory: { ...pipelineResult.updatedStory, ...operationResult.storyChanges },
         internalMessages: [
             ...pipelineResult.internalMessages,
             ...(operationResult.internalMessages ?? []).map((content) =>

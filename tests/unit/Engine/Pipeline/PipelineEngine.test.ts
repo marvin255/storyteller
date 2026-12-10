@@ -15,6 +15,7 @@ import { createLocale } from '../../../../src/Contracts/Shared/Locale.js';
 import { DefaultInboundMessageHandler } from '../../../../src/Engine/InboundMessageHandler/DefaultInboundMessageHandler.js';
 import { PipelineEngine } from '../../../../src/Engine/Pipeline/PipelineEngine.js';
 import type { PipelineOperation } from '../../../../src/Engine/Pipeline/PipelineOperation.js';
+import type { PipelineOperationResult } from '../../../../src/Engine/Pipeline/PipelineOperationResult.js';
 import { createTestLogger } from '../../../helper/Logger/createTestLogger.js';
 import { createTestEntityManager } from '../../../helper/Persistence/createTestEntityManager.js';
 
@@ -49,6 +50,7 @@ const inputs: IOMessageInbound[] = (
 const createHarness = (
     input: IOMessageInbound[],
     status: LoggedIOMessage['status'] = 'pending',
+    operations?: readonly PipelineOperation[],
 ) => {
     const logs: LoggedIOMessage[] = input.map((message, index) => ({
         ...message,
@@ -98,7 +100,7 @@ const createHarness = (
     const run = jest.fn<PipelineOperation['run']>().mockResolvedValue({ stopProcessing: false });
     const send = jest.fn<IOChannelSender['send']>();
     const engine = new PipelineEngine(
-        [{ run }],
+        operations ?? [{ run }],
         entityManager,
         handler,
         { send },
@@ -166,6 +168,104 @@ describe('PipelineEngine', () => {
                 expect(h.send).not.toHaveBeenCalled();
             },
         );
+
+        test.each([undefined, {}])(
+            'does not save the story when operations return no story changes (%p)',
+            async (storyChanges) => {
+                const h = createHarness(inputs);
+                h.run.mockResolvedValue({
+                    stopProcessing: false,
+                    ...(storyChanges === undefined ? {} : { storyChanges }),
+                    outboundMessages: [{ content: 'Reply' }],
+                });
+
+                await h.engine.handle(inputs);
+
+                expect(h.storyRepository.update).not.toHaveBeenCalled();
+                expect(h.messageRepository.persistOutbound).toHaveBeenCalledWith(
+                    [{ content: 'Reply', contextId: story.contextId }],
+                    { storyId: story.id },
+                );
+                expect(h.messageRepository.markAllSuccess).toHaveBeenCalledWith(expect.any(Array), {
+                    storyId: story.id,
+                });
+            },
+        );
+
+        test.each<NonNullable<PipelineOperationResult['storyChanges']>>([
+            { status: 'closed' },
+            { currentChapterId: 7 },
+            { description: '' },
+            { plannedStart: 'At sea', plannedTarget: 'Reach shore' },
+            { description: null },
+            { status: story.status },
+        ])(
+            'saves a nonempty story patch merged with the context story (%p)',
+            async (storyChanges) => {
+                const h = createHarness(inputs);
+                h.run.mockResolvedValue({ stopProcessing: false, storyChanges });
+
+                await h.engine.handle(inputs);
+
+                expect(h.storyRepository.update).toHaveBeenCalledTimes(1);
+                expect(h.storyRepository.update).toHaveBeenCalledWith({
+                    ...story,
+                    ...storyChanges,
+                });
+            },
+        );
+
+        test('passes a complete story with accumulated changes to each next operation', async () => {
+            const original = { ...story };
+            const first = jest.fn<PipelineOperation['run']>().mockResolvedValue({
+                stopProcessing: false,
+                storyChanges: { description: 'An adventure', genre: 'Fantasy' },
+            });
+            const second = jest.fn<PipelineOperation['run']>().mockResolvedValue({
+                stopProcessing: false,
+                storyChanges: { description: null, plannedStart: 'At sea' },
+            });
+            const third = jest.fn<PipelineOperation['run']>().mockResolvedValue({
+                stopProcessing: true,
+                storyChanges: { status: 'closed' },
+            });
+            const skipped = jest.fn<PipelineOperation['run']>();
+            const h = createHarness(inputs, 'pending', [
+                { run: first },
+                { run: second },
+                { run: third },
+                { run: skipped },
+            ]);
+
+            await h.engine.handle(inputs);
+
+            expect(first).toHaveBeenCalledWith(expect.objectContaining({ story: original }));
+            expect(second).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    story: { ...original, description: 'An adventure', genre: 'Fantasy' },
+                }),
+            );
+            expect(third).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    story: {
+                        ...original,
+                        description: null,
+                        genre: 'Fantasy',
+                        plannedStart: 'At sea',
+                    },
+                }),
+            );
+            expect(h.storyRepository.update).toHaveBeenCalledTimes(1);
+            expect(h.storyRepository.update).toHaveBeenCalledWith({
+                ...original,
+                description: null,
+                genre: 'Fantasy',
+                plannedStart: 'At sea',
+                status: 'closed',
+            });
+            expect(skipped).not.toHaveBeenCalled();
+            expect(story).toEqual(original);
+        });
 
         test.each(['pending', 'success'] as const)(
             'skips processing when no pending input remains (%s)',

@@ -14,6 +14,10 @@ export interface Chapter {
     plannedStart: string | null;
     /** Planned outcome of the chapter. */
     plannedTarget: string | null;
+    /** Important events that occurred during the chapter, separated by line breaks. */
+    actionsLog: string | null;
+    /** Whether the chapter has been completed. */
+    isComplete: boolean;
     /** Linked story ID. */
     storyId: Story['id'];
 }

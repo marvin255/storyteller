@@ -26,16 +26,156 @@ describe('KyselyChapterRepository', () => {
         description: 'Arrive at the port.',
         plannedStart: 'A busy port.\nPříběh začíná. '.repeat(100),
         plannedTarget: 'Reach the destination. '.repeat(100),
+        actionsLog: 'User arrived at the port.\nUživatel našel mapu.\n'.repeat(100),
+        isComplete: false,
         storyId,
     });
 
+    describe('findChapterById', () => {
+        test.each([false, true])(
+            'returns the chapter by ID when isComplete is %s',
+            async (isComplete) => {
+                const story = await createStory();
+                await createInDb(CHAPTER_TABLE, createChapter(story.id));
+                const chapter = await createInDb(CHAPTER_TABLE, {
+                    ...createChapter(story.id),
+                    number: 2,
+                    isComplete,
+                    plannedStart: null,
+                    plannedTarget: null,
+                    actionsLog: null,
+                });
+                const repository = new KyselyChapterRepository(database());
+
+                await expect(repository.findChapterById(story.id, chapter.id)).resolves.toEqual(
+                    chapter,
+                );
+            },
+        );
+
+        test('returns null when the chapter does not exist', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            await deleteFromDb(CHAPTER_TABLE, { id: chapter.id });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findChapterById(story.id, chapter.id)).resolves.toBeNull();
+        });
+
+        test('returns null when the chapter belongs to another story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter = await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findChapterById(story.id, chapter.id)).resolves.toBeNull();
+        });
+    });
+
+    describe('findFirstIncompleteChapter', () => {
+        test('returns the lowest numbered incomplete chapter belonging to the story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            await createInDb(CHAPTER_TABLE, { ...createChapter(story.id), number: 3 });
+            const firstIncomplete = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 2,
+                plannedStart: null,
+                plannedTarget: null,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toEqual(
+                firstIncomplete,
+            );
+        });
+
+        test('returns null when the story has no chapters', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toBeNull();
+        });
+
+        test('returns null when all chapters of the story are complete', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findFirstIncompleteChapter(story.id)).resolves.toBeNull();
+        });
+    });
+
+    describe('findLastCompleteChapter', () => {
+        test('returns the highest numbered complete chapter belonging to the story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(otherStory.id),
+                number: 5,
+                isComplete: true,
+            });
+            const lastComplete = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 3,
+                isComplete: true,
+                plannedStart: null,
+                plannedTarget: null,
+            });
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 1,
+                isComplete: true,
+            });
+            await createInDb(CHAPTER_TABLE, { ...createChapter(story.id), number: 4 });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toEqual(
+                lastComplete,
+            );
+        });
+
+        test('returns null when the story has no chapters', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(otherStory.id),
+                isComplete: true,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toBeNull();
+        });
+
+        test('returns null when all chapters of the story are incomplete', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toBeNull();
+        });
+    });
+
     describe('create', () => {
-        test('stores a chapter without planned endpoints', async () => {
+        test('stores a chapter without planned endpoints or an actions log', async () => {
             const story = await createStory();
             const chapter = {
                 ...createChapter(story.id),
                 plannedStart: null,
                 plannedTarget: null,
+                actionsLog: null,
             };
             const repository = new KyselyChapterRepository(database());
 
@@ -52,7 +192,7 @@ describe('KyselyChapterRepository', () => {
             const otherStory = await createStory();
             const chapters = [
                 createChapter(story.id),
-                { ...createChapter(otherStory.id), number: 2, name: 'Journey' },
+                { ...createChapter(otherStory.id), number: 2, name: 'Journey', isComplete: true },
             ];
             const original = chapters.map((chapter) => ({ ...chapter }));
             const repository = new KyselyChapterRepository(database());
@@ -97,10 +237,31 @@ describe('KyselyChapterRepository', () => {
     });
 
     describe('update', () => {
-        test('clears planned endpoints', async () => {
+        test('marks a completed chapter as incomplete', async () => {
+            const story = await createStory();
+            const stored = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                isComplete: true,
+            });
+            const chapter = { ...stored, isComplete: false };
+            const repository = new KyselyChapterRepository(database());
+
+            await repository.update(chapter);
+
+            await expect(selectFromDb(CHAPTER_TABLE, { id: stored.id })).resolves.toEqual([
+                chapter,
+            ]);
+        });
+
+        test('clears planned endpoints and the actions log', async () => {
             const story = await createStory();
             const stored = await createInDb(CHAPTER_TABLE, createChapter(story.id));
-            const chapter = { ...stored, plannedStart: null, plannedTarget: null };
+            const chapter = {
+                ...stored,
+                plannedStart: null,
+                plannedTarget: null,
+                actionsLog: null,
+            };
             const repository = new KyselyChapterRepository(database());
 
             await repository.update(chapter);
@@ -121,6 +282,8 @@ describe('KyselyChapterRepository', () => {
                 description: 'Updated chapter description.',
                 plannedStart: 'Updated opening. '.repeat(100),
                 plannedTarget: 'Updated outcome. '.repeat(100),
+                actionsLog: 'User left the port.\nUser reached the destination.',
+                isComplete: true,
             };
             const original = { ...chapter };
             const repository = new KyselyChapterRepository(database());

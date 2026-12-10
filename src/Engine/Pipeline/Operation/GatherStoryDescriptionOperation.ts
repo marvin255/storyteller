@@ -46,7 +46,8 @@ const storyDescriptionSchema = z.object({
         .string()
         .describe(
             "Reply in the user's language. Ask for missing details if incomplete; " +
-                'otherwise confirm readiness.',
+                'otherwise say you are generating the story, that it may take some time, ' +
+                'and that a welcome message will introduce the story when it is ready.',
         ),
 });
 

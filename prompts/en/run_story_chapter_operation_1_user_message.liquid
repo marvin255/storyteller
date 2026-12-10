@@ -1,0 +1,6 @@
+Continue the current chapter under the established rules and context. React to these user messages, narrate the consequences in the user's language, and advance toward the chapter's required outcome. Stop when the chapter is complete; do not start the next one.
+
+Return only this turn's important events in actionsLog, as natural-language entries for LLM context, or an empty list. Entries append to the chapter log; omit earlier events and possible choices.
+
+User messages:
+{{ messages | map: 'content' | user_messages }}

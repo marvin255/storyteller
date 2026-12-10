@@ -112,6 +112,7 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
     /** Returns the completed story outline, entities, and conversation history. */
     async run(context: PipelineOperationContext): Promise<PipelineOperationResult> {
         if (context.story.status !== 'description-gathered') {
+            context.logger.debug('Skipping story creation');
             return { stopProcessing: false };
         }
 
@@ -127,6 +128,8 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
             places,
         } = await this.createChapterDetails(context, chapterListChat, chapterList);
         const newMessages = await chapterChat.getNewMessages();
+
+        context.logger.info('Story plan completed');
 
         return {
             stopProcessing: true,
@@ -152,6 +155,7 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
 
     /** Step 1: plans the story boundaries and the player's character. */
     private async createOutline(context: PipelineOperationContext) {
+        context.logger.info('Story outline generation started');
         const chat = await this.createConversation(context);
         const prompt = await this.promptFactory.createPrompt(
             PROMPT_OUTLINE,
@@ -162,6 +166,7 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
             role: 'user',
             text: prompt.text,
         });
+        context.logger.info('Story outline generation completed');
         return { chat, outline };
     }
 
@@ -170,12 +175,14 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
         context: PipelineOperationContext,
         previousChat: LLMChatJson<unknown>,
     ) {
+        context.logger.info('Chapter list generation started');
         const prompt = await this.promptFactory.createPrompt(PROMPT_CHAPTERS, {}, context.locale);
         const chat = previousChat.withSchema(chapterListSchema);
         const { json: chapterList } = await chat.newMessageJson({
             role: 'user',
             text: prompt.text,
         });
+        context.logger.info('Chapter list generation completed');
         return { chat, chapterList };
     }
 
@@ -190,6 +197,7 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
         const characters: Omit<Character, 'id' | 'storyId'>[] = [];
         const places: Omit<Place, 'id' | 'storyId'>[] = [];
         for (const chapter of chapterList.chapters) {
+            context.logger.info('Chapter details generation started');
             const prompt = await this.promptFactory.createPrompt(
                 PROMPT_CHAPTER_DETAILS,
                 { chapterName: chapter.name },
@@ -205,11 +213,14 @@ export class CreateStoryByDescriptionOperation implements PipelineOperation {
                 description: chapter.description,
                 plannedStart: details.plannedStart,
                 plannedTarget: details.plannedTarget,
+                actionsLog: null,
+                isComplete: false,
             });
             for (const character of details.characters) {
                 characters.push({ ...character, userId: null });
             }
             places.push(...details.places);
+            context.logger.info('Chapter details generation completed');
         }
         return { chat, chapters, characters, places };
     }

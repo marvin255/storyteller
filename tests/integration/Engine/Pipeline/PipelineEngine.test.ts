@@ -480,6 +480,8 @@ describe('PipelineEngine', () => {
                                     description: 'Meet the village residents.',
                                     plannedStart: 'Meet',
                                     plannedTarget: 'Depart',
+                                    actionsLog: null,
+                                    isComplete: false,
                                 },
                                 {
                                     number: 2,
@@ -487,6 +489,8 @@ describe('PipelineEngine', () => {
                                     description: 'Travel through the forest.',
                                     plannedStart: 'Depart',
                                     plannedTarget: 'Arrive',
+                                    actionsLog: null,
+                                    isComplete: false,
                                 },
                             ],
                             llmConversationMessages: [
@@ -520,6 +524,8 @@ describe('PipelineEngine', () => {
                                     description: 'Meet the village residents.',
                                     plannedStart: 'Meet again',
                                     plannedTarget: 'Depart',
+                                    actionsLog: null,
+                                    isComplete: false,
                                 },
                             ],
                             llmConversationMessages: [
@@ -587,6 +593,8 @@ describe('PipelineEngine', () => {
                         description: 'Travel through the forest.',
                         plannedStart: 'Depart',
                         plannedTarget: 'Arrive',
+                        actionsLog: null,
+                        isComplete: false,
                     },
                 ]),
             );
@@ -851,6 +859,8 @@ describe('PipelineEngine', () => {
                                         description: 'Meet the village residents.',
                                         plannedStart: 'Meet',
                                         plannedTarget: 'Depart',
+                                        actionsLog: null,
+                                        isComplete: false,
                                     },
                                     ...(entity === 'chapter'
                                         ? [
@@ -861,6 +871,8 @@ describe('PipelineEngine', () => {
                                                   description: '',
                                                   plannedStart: '',
                                                   plannedTarget: '',
+                                                  actionsLog: null,
+                                                  isComplete: false,
                                               },
                                           ]
                                         : []),

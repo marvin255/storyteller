@@ -13,6 +13,8 @@ export async function up(db: Kysely<KyselyDatabase>): Promise<void> {
         .addColumn('description', 'text', (col) => col.notNull())
         .addColumn('plannedStart', 'text')
         .addColumn('plannedTarget', 'text')
+        .addColumn('actionsLog', 'text')
+        .addColumn('isComplete', 'boolean', (col) => col.notNull().defaultTo(false))
         .addColumn('storyId', 'integer', (col) => col.notNull().references('story.id'))
         .execute();
 
