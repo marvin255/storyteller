@@ -74,6 +74,56 @@ describe('KyselyChapterRepository', () => {
         });
     });
 
+    describe('findLastCompleteChapter', () => {
+        test('returns the highest numbered complete chapter belonging to the story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(otherStory.id),
+                number: 5,
+                isComplete: true,
+            });
+            const lastComplete = await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 3,
+                isComplete: true,
+                plannedStart: null,
+                plannedTarget: null,
+            });
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(story.id),
+                number: 1,
+                isComplete: true,
+            });
+            await createInDb(CHAPTER_TABLE, { ...createChapter(story.id), number: 4 });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toEqual(
+                lastComplete,
+            );
+        });
+
+        test('returns null when the story has no chapters', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, {
+                ...createChapter(otherStory.id),
+                isComplete: true,
+            });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toBeNull();
+        });
+
+        test('returns null when all chapters of the story are incomplete', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findLastCompleteChapter(story.id)).resolves.toBeNull();
+        });
+    });
+
     describe('create', () => {
         test('stores a chapter without planned endpoints', async () => {
             const story = await createStory();
