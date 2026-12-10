@@ -15,6 +15,8 @@ type IOChannelConsoleCommand = Readonly<{
 }>;
 
 export class IOChannelConsole implements IOChannelListener, IOChannelSender {
+    private readlineInstance: readline.Interface | undefined;
+
     private readonly commands: readonly IOChannelConsoleCommand[] = [
         {
             isApplicable: (line: string) => line === '/exit',
@@ -26,14 +28,14 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
             isApplicable: (line: string) => /^\/user-id\s+[A-Za-z0-9_-]+$/u.test(line),
             apply: (line: string) => {
                 this.userId = createId(line.split(/\s+/u)[1]);
-                this.writetMessagePlaceholder();
+                this.prompt();
             },
         },
         {
             isApplicable: (line: string) => /^\/session-id\s+[A-Za-z0-9_-]+$/u.test(line),
             apply: (line: string) => {
                 this.contextId = createId(line.split(/\s+/u)[1]);
-                this.writetMessagePlaceholder();
+                this.prompt();
             },
         },
     ];
@@ -49,22 +51,23 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
 
     attachEngine(engine: Engine): void {
         const readlineInstance = this.createReadlineInstance();
-
-        this.writetMessagePlaceholder();
+        this.readlineInstance = readlineInstance;
+        readlineInstance.on('close', () => {
+            this.readlineInstance = undefined;
+        });
 
         readlineInstance.on('line', (line) => {
             this.handleLine(line, readlineInstance, engine).catch((error: unknown) => {
                 this.write(
-                    `Error handling line: ${error instanceof Error ? error.message : String(error)}\n`,
+                    `\nError handling line: ${error instanceof Error ? error.message : String(error)}\n\n`,
                 );
-                this.writetMessagePlaceholder();
             });
         });
+        this.prompt();
     }
 
     send(message: IOMessageOutbound): Promise<Id> {
         this.write(this.formatOutboundMessage(message));
-        this.writetMessagePlaceholder();
         return Promise.resolve(createRandomId());
     }
 
@@ -74,12 +77,17 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
         engine: Engine,
     ): Promise<void> {
         const trimmedLine = line.trim();
+        if (trimmedLine.length === 0) {
+            this.prompt();
+            return;
+        }
         for (const command of this.commands) {
             if (command.isApplicable(trimmedLine)) {
                 command.apply(trimmedLine, readlineInstance);
                 return;
             }
         }
+        this.prompt();
         await engine.handle(this.createInboundMessage(trimmedLine));
     }
 
@@ -100,15 +108,27 @@ export class IOChannelConsole implements IOChannelListener, IOChannelSender {
     }
 
     private formatMessage(sender: string, contextId: string, message: string): string {
-        return `${sender} (${contextId}) > ${message}\n`;
+        return `\n${sender} (${contextId}) > ${message}\n\n`;
     }
 
-    private writetMessagePlaceholder(): void {
-        this.write(`${this.userId} (${this.contextId}) > `);
+    private prompt(preserveCursor = false): void {
+        this.readlineInstance?.setPrompt(`${this.userId} (${this.contextId}) > `);
+        this.readlineInstance?.prompt(preserveCursor);
     }
 
     private write(message: string): void {
+        const readlineInstance = this.readlineInstance;
+        const rows = readlineInstance?.terminal ? readlineInstance.getCursorPos().rows : 0;
+        if (readlineInstance?.terminal) {
+            readline.cursorTo(this.output, 0);
+            readline.moveCursor(this.output, 0, -rows);
+            readline.clearScreenDown(this.output);
+        }
         this.output.write(message);
+        if (rows > 0) {
+            this.output.write('\n'.repeat(rows));
+        }
+        this.prompt(true);
     }
 
     private createReadlineInstance(): readline.Interface {
