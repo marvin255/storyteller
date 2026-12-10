@@ -19,7 +19,7 @@ import { createLLMChatJson } from '../../../../../src/LLM/createLLMChatJson.js';
 import { createTestLogger } from '../../../../helper/Logger/createTestLogger.js';
 import { createTestEntityManager } from '../../../../helper/Persistence/createTestEntityManager.js';
 
-const createContext = (): PipelineOperationContext => ({
+const createContext = (logger = createTestLogger()): PipelineOperationContext => ({
     story: {
         id: 42,
         contextId: createId('context-one'),
@@ -36,7 +36,7 @@ const createContext = (): PipelineOperationContext => ({
     messagesInternal: [],
     messagesBehindBarrier: [],
     locale: createLocale('en'),
-    logger: createTestLogger(),
+    logger,
 });
 
 const assistant = (json: unknown): LLMMessage<'assistant'> => ({
@@ -149,7 +149,8 @@ describe('CreateStoryByDescriptionOperation', () => {
             'skips stories with status %s without loading a conversation',
             async (status) => {
                 const h = createHarness();
-                const context = createContext();
+                const logger = createTestLogger();
+                const context = createContext(logger);
 
                 await expect(
                     h.operation.run({ ...context, story: { ...context.story, status } }),
@@ -159,8 +160,31 @@ describe('CreateStoryByDescriptionOperation', () => {
                 expect(h.createPrompt).not.toHaveBeenCalled();
                 expect(h.chatConfigs).toEqual([]);
                 expect(h.generateJson).not.toHaveBeenCalled();
+                expect(logger.getEntries()).toEqual([
+                    { level: 'debug', message: 'Skipping story creation', context: {} },
+                ]);
             },
         );
+
+        test('logs planning stages using only messages', async () => {
+            const h = createHarness();
+            const logger = createTestLogger();
+            const info = jest.spyOn(logger, 'info');
+
+            await h.operation.run(createContext(logger));
+
+            expect(info.mock.calls).toEqual([
+                ['Story outline generation started'],
+                ['Story outline generation completed'],
+                ['Chapter list generation started'],
+                ['Chapter list generation completed'],
+                ['Chapter details generation started'],
+                ['Chapter details generation completed'],
+                ['Chapter details generation started'],
+                ['Chapter details generation completed'],
+                ['Story plan completed'],
+            ]);
+        });
 
         test('returns a completed plan with numbered chapters, player assignment, and a pipeline rerun', async () => {
             const h = createHarness();
@@ -420,7 +444,8 @@ describe('CreateStoryByDescriptionOperation', () => {
             'propagates generation failure in the %s without running later turns',
             async (_stage, failedTurn) => {
                 const h = createHarness();
-                const context = createContext();
+                const logger = createTestLogger();
+                const context = createContext(logger);
                 const snapshot = globalThis.structuredClone(context.story);
                 const error = new Error('Generation failed');
                 const generate = h.generateJson.getMockImplementation();
@@ -439,6 +464,16 @@ describe('CreateStoryByDescriptionOperation', () => {
                 expect(h.repository.create).not.toHaveBeenCalled();
                 expect(h.entityManager.getTransactionCount()).toBe(0);
                 expect(context.story).toEqual(snapshot);
+                expect(logger.getEntries().at(-1)).toEqual({
+                    level: 'info',
+                    message:
+                        failedTurn === 0
+                            ? 'Story outline generation started'
+                            : failedTurn === 1
+                              ? 'Chapter list generation started'
+                              : 'Chapter details generation started',
+                    context: {},
+                });
             },
         );
 
