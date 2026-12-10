@@ -30,6 +30,48 @@ describe('KyselyChapterRepository', () => {
         storyId,
     });
 
+    describe('findChapterById', () => {
+        test.each([false, true])(
+            'returns the chapter by ID when isComplete is %s',
+            async (isComplete) => {
+                const story = await createStory();
+                await createInDb(CHAPTER_TABLE, createChapter(story.id));
+                const chapter = await createInDb(CHAPTER_TABLE, {
+                    ...createChapter(story.id),
+                    number: 2,
+                    isComplete,
+                    plannedStart: null,
+                    plannedTarget: null,
+                });
+                const repository = new KyselyChapterRepository(database());
+
+                await expect(repository.findChapterById(story.id, chapter.id)).resolves.toEqual(
+                    chapter,
+                );
+            },
+        );
+
+        test('returns null when the chapter does not exist', async () => {
+            const story = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter = await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            await deleteFromDb(CHAPTER_TABLE, { id: chapter.id });
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findChapterById(story.id, chapter.id)).resolves.toBeNull();
+        });
+
+        test('returns null when the chapter belongs to another story', async () => {
+            const story = await createStory();
+            const otherStory = await createStory();
+            await createInDb(CHAPTER_TABLE, createChapter(story.id));
+            const chapter = await createInDb(CHAPTER_TABLE, createChapter(otherStory.id));
+            const repository = new KyselyChapterRepository(database());
+
+            await expect(repository.findChapterById(story.id, chapter.id)).resolves.toBeNull();
+        });
+    });
+
     describe('findFirstIncompleteChapter', () => {
         test('returns the lowest numbered incomplete chapter belonging to the story', async () => {
             const story = await createStory();

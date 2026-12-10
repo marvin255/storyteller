@@ -48,6 +48,7 @@ const createHarness = (number = 1) => {
         isComplete: false,
     };
     const chapters = {
+        findChapterById: jest.fn<ChapterRepository['findChapterById']>(),
         create: jest.fn<ChapterRepository['create']>(),
         update: jest.fn<ChapterRepository['update']>(),
         findLastCompleteChapter: jest

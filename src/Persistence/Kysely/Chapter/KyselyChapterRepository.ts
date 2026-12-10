@@ -9,6 +9,17 @@ import { CHAPTER_TABLE } from './KyselyChapter.js';
 export class KyselyChapterRepository implements ChapterRepository {
     constructor(private db: Kysely<KyselyDatabase>) {}
 
+    async findChapterById(storyId: Chapter['storyId'], id: number): Promise<Chapter | null> {
+        const chapter = await this.db
+            .selectFrom(CHAPTER_TABLE)
+            .selectAll()
+            .where('storyId', '=', storyId)
+            .where('id', '=', id)
+            .executeTakeFirst();
+
+        return chapter ?? null;
+    }
+
     async findFirstIncompleteChapter(storyId: Chapter['storyId']): Promise<Chapter | null> {
         const chapter = await this.db
             .selectFrom(CHAPTER_TABLE)
